@@ -10,7 +10,9 @@ import {
     TrashOutline, ChevronDownOutline, ConstructOutline,
     LocationOutline, MapOutline, PersonOutline, CashOutline,
     FlashOutline, HardwareChipOutline, SpeedometerOutline,
-    TicketOutline, WarningOutline, LinkOutline, CameraOutline, SyncOutline
+    TicketOutline, WarningOutline, LinkOutline, CameraOutline, SyncOutline,
+    InformationCircleOutline, DocumentOutline, CloudUploadOutline,
+    PlayCircleOutline, CheckmarkCircle
 } from '@vicons/ionicons5';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -18,7 +20,11 @@ import { usePermissions } from '@/Composables/usePermissions';
 
 const props = defineProps({
     show: Boolean,
-    task: Object
+    task: Object,
+    initialTab: {
+        type: String,
+        default: 'general'
+    }
 });
 
 const emit = defineEmits(['update:show', 'edit']);
@@ -26,8 +32,57 @@ const emit = defineEmits(['update:show', 'edit']);
 const { hasPermission } = usePermissions();
 const { notification, dialog } = createDiscreteApi(['notification', 'dialog']);
 
-// Estado para controlar la vista de comentarios en Móvil
-const showMobileComments = ref(false);
+// Pestañas en móvil: general, comentarios y evidencias
+const activeTab = ref('general');
+
+watch(() => props.show, (visible) => {
+    if (visible) {
+        activeTab.value = props.initialTab || 'general';
+    }
+});
+
+const evidenceList = computed(() => props.task?.required_evidences || []);
+
+const evidenceProgress = computed(() => ({
+    total: evidenceList.value.length,
+    completed: evidenceList.value.filter(evidence => evidence.media?.length).length
+}));
+
+const mobileTabs = computed(() => [
+    { value: 'general', label: 'General', icon: InformationCircleOutline, badge: null },
+    {
+        value: 'comments',
+        label: 'Comentarios',
+        icon: ChatbubbleOutline,
+        badge: props.task?.comments?.length || null
+    },
+    {
+        value: 'evidence',
+        label: 'Evidencias',
+        icon: CameraOutline,
+        badge: evidenceProgress.value.total
+            ? `${evidenceProgress.value.completed}/${evidenceProgress.value.total}`
+            : null
+    }
+]);
+
+// Siguiente estatus del flujo
+const nextStatus = computed(() => {
+    const flow = {
+        'Pendiente': 'En Proceso',
+        'Detenido': 'En Proceso',
+        'En Proceso': 'Completado'
+    };
+    return flow[props.task?.status] || null;
+});
+
+const nextStatusInfo = computed(() => {
+    return nextStatus.value === 'Completado'
+        ? { type: 'success', icon: CheckmarkCircle }
+        : { type: 'info', icon: PlayCircleOutline };
+});
+
+const isAdvancing = ref(false);
 
 // Computed para el v-model del modal
 const isOpen = computed({
@@ -84,14 +139,17 @@ const handleStatusChange = (newStatus) => {
     if (newStatus === 'Completado') {
         const pendingEvidences = props.task.required_evidences?.filter(e => !e.media?.length).length || 0;
         if (pendingEvidences > 0) {
+            activeTab.value = 'evidence';
             notification.error({
                 title: 'Evidencias Pendientes',
-                content: `No puedes completar la tarea. Faltan ${pendingEvidences} evidencias por subir en la Orden de Servicio vinculada.`,
+                content: `No puedes completar la tarea. Faltan ${pendingEvidences} evidencia(s). Súbelas aquí mismo para continuar.`,
                 duration: 6000
             });
             return;
         }
     }
+
+    isAdvancing.value = true;
 
     router.put(route('tasks.update', props.task.id), { status: newStatus }, {
         preserveScroll: true,
@@ -103,6 +161,52 @@ const handleStatusChange = (newStatus) => {
             if (errors.status) {
                 notification.error({ title: 'Error', content: errors.status, duration: 5000 });
             }
+        },
+        onFinish: () => {
+            isAdvancing.value = false;
+        }
+    });
+};
+
+// --- EVIDENCIAS: SUBIDA DIRECTA DESDE EL DETALLE ---
+const uploadingEvidenceId = ref(null);
+
+const isImageMedia = (media) => {
+    if (media?.mime_type) return media.mime_type.startsWith('image/');
+    return /\.(jpg|jpeg|png|gif|webp)$/i.test(media?.file_name || '');
+};
+
+const triggerEvidenceInput = (evidenceId) => {
+    document.getElementById(`dash-evidence-input-${evidenceId}`)?.click();
+};
+
+const uploadEvidence = (event, evidence) => {
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
+
+    const form = useForm({ files });
+    uploadingEvidenceId.value = evidence.id;
+
+    form.post(route('service-orders.evidences.upload', evidence.id), {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            notification.success({
+                title: 'Evidencia subida',
+                content: 'El archivo se guardó correctamente.',
+                duration: 3000
+            });
+            event.target.value = '';
+        },
+        onError: () => {
+            notification.error({
+                title: 'Error',
+                content: 'No se pudo subir la evidencia. Verifica el archivo e intenta de nuevo.',
+                duration: 5000
+            });
+        },
+        onFinish: () => {
+            uploadingEvidenceId.value = null;
         }
     });
 };
@@ -175,22 +279,39 @@ const formatCurrency = (value) => {
             
             <div class="flex flex-col md:flex-row h-[80vh] md:h-[600px] max-h-[85vh]" v-if="task">
                 
-                <!-- Toggle Button (Exclusivo para móviles) -->
-                <div class="md:hidden p-3 bg-gray-50 border-b border-gray-100 flex-shrink-0 sticky top-0 z-20">
-                    <n-button block type="primary" secondary @click="showMobileComments = !showMobileComments" class="font-bold">
-                        <template #icon>
-                            <n-icon><ChatbubbleOutline v-if="!showMobileComments"/><CreateOutline v-else/></n-icon>
-                        </template>
-                        {{ showMobileComments ? 'Volver a Detalles de Tarea' : `Ver Comentarios y Notas (${task.comments?.length || 0})` }}
-                    </n-button>
+                <!-- Pestañas (Exclusivo para móviles) -->
+                <div class="md:hidden grid grid-cols-3 gap-1 p-2 bg-gray-50 border-b border-gray-100 flex-shrink-0 sticky top-0 z-20">
+                    <button
+                        v-for="tab in mobileTabs"
+                        :key="tab.value"
+                        type="button"
+                        class="relative flex flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-bold transition"
+                        :class="activeTab === tab.value
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white text-gray-600 border border-gray-200'"
+                        @click="activeTab = tab.value"
+                    >
+                        <n-icon size="16"><component :is="tab.icon" /></n-icon>
+                        {{ tab.label }}
+
+                        <span
+                            v-if="tab.badge"
+                            class="absolute -top-1 right-1 rounded-full px-1.5 py-0.5 text-[9px] font-black leading-none"
+                            :class="activeTab === tab.value ? 'bg-white text-indigo-700' : 'bg-amber-100 text-amber-700'"
+                        >
+                            {{ tab.badge }}
+                        </span>
+                    </button>
                 </div>
 
                 <!-- Columna Izquierda: Información -->
-                <div class="w-full md:w-1/2 p-4 md:p-5 space-y-4 md:space-y-5 border-r border-gray-100 overflow-y-auto bg-white custom-scrollbar flex-1"
-                     :class="showMobileComments ? 'hidden md:block' : 'block'">
+                <div class="w-full md:w-1/2 p-4 md:p-5 border-r border-gray-100 overflow-y-auto bg-white custom-scrollbar flex-1"
+                     :class="activeTab === 'general' || activeTab === 'evidence' ? 'block' : 'hidden md:block'">
+
+                    <div class="space-y-4 md:space-y-5" :class="activeTab === 'evidence' ? 'hidden md:block' : 'block'">
                     
                     <div class="flex justify-between items-center bg-gray-50/80 p-3 rounded-xl border border-gray-100">
-                         <div class="flex flex-col">
+                         <div class="flex flex-col items-start">
                              <span class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-1">Estatus:</span>
                              <n-popselect
                                  :value="task.status"
@@ -203,6 +324,18 @@ const formatCurrency = (value) => {
                                      <n-icon size="14"><ChevronDownOutline/></n-icon>
                                  </n-tag>
                              </n-popselect>
+
+                             <n-button
+                                 v-if="nextStatus"
+                                 size="tiny"
+                                 :type="nextStatusInfo.type"
+                                 :loading="isAdvancing"
+                                 class="mt-1.5 font-bold"
+                                 @click="handleStatusChange(nextStatus)"
+                             >
+                                 <template #icon><n-icon><component :is="nextStatusInfo.icon" /></n-icon></template>
+                                 {{ nextStatus }}
+                             </n-button>
                          </div>
                          <div class="flex flex-col items-end">
                              <span class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-1">Prioridad:</span>
@@ -224,26 +357,6 @@ const formatCurrency = (value) => {
                         <p class="text-gray-700 text-sm mt-1 bg-gray-50 p-4 rounded-xl border border-gray-100 whitespace-pre-wrap leading-relaxed">{{ task.description || 'Sin descripción detallada.' }}</p>
                     </div>
 
-                    <!-- NUEVA SECCIÓN: EVIDENCIAS REQUERIDAS -->
-                    <div v-if="task.required_evidences?.length" class="mt-4 border-t border-gray-100 pt-4">
-                        <div class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-2 flex items-center">
-                            <n-icon class="mr-1 text-sm"><CameraOutline/></n-icon>Evidencias Requeridas
-                        </div>
-                        <div class="space-y-2">
-                            <div v-for="ev in task.required_evidences" :key="ev.id" class="flex items-center justify-between bg-gray-50 p-2 rounded-lg border border-gray-100">
-                                <div class="flex flex-col flex-1 min-w-0 pr-3">
-                                    <span class="text-xs font-semibold text-gray-700 truncate" :title="ev.title">{{ ev.title }}</span>
-                                </div>
-                                <n-tag :type="ev.media?.length ? 'success' : 'warning'" size="small" round :bordered="false" class="flex-shrink-0">
-                                    {{ ev.media?.length ? 'Completada' : 'Pendiente' }}
-                                </n-tag>
-                            </div>
-                        </div>
-                        <div class="mt-2 text-[10px] text-gray-500 italic">
-                            * Las evidencias se suben directamente desde el perfil de la Orden de Servicio vinculada.
-                        </div>
-                    </div>
-                    
                     <!-- Tarea Cíclica -->
                     <div v-if="task.is_recurring" class="mt-4 border-t border-gray-100 pt-4">
                         <div class="bg-purple-50/50 rounded-xl p-3 border border-purple-100 flex items-center gap-3">
@@ -407,11 +520,108 @@ const formatCurrency = (value) => {
                             <span v-if="!task.assignees?.length" class="text-xs text-amber-600 bg-amber-50 px-3 py-1.5 rounded-full border border-amber-100 font-medium shadow-sm">Sin personal asignado</span>
                         </div>
                     </div>
+
+                    </div><!-- /contenido general -->
+
+                    <!-- EVIDENCIAS REQUERIDAS (Subida directa) -->
+                    <div
+                        class="mt-4 border-t border-gray-100 pt-4"
+                        :class="activeTab === 'evidence' ? 'block' : 'hidden md:block'"
+                    >
+                        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                            <div class="text-[10px] text-gray-400 font-bold uppercase tracking-wider flex items-center">
+                                <n-icon class="mr-1 text-sm"><CameraOutline/></n-icon>Evidencias requeridas
+                            </div>
+                            <n-tag
+                                v-if="evidenceProgress.total"
+                                size="small"
+                                round
+                                :bordered="false"
+                                :type="evidenceProgress.completed === evidenceProgress.total ? 'success' : 'warning'"
+                            >
+                                {{ evidenceProgress.completed }}/{{ evidenceProgress.total }} completadas
+                            </n-tag>
+                        </div>
+
+                        <div
+                            v-if="!evidenceList.length"
+                            class="rounded-xl border border-dashed border-gray-200 bg-gray-50 p-3 text-[11px] text-gray-500"
+                        >
+                            Esta tarea no requiere evidencias fotográficas.
+                        </div>
+
+                        <div v-else class="space-y-2">
+                            <div
+                                v-for="ev in evidenceList"
+                                :key="ev.id"
+                                class="rounded-xl border p-2.5"
+                                :class="ev.media?.length ? 'border-emerald-100 bg-emerald-50/40' : 'border-gray-200 bg-white'"
+                            >
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0">
+                                        <div class="text-xs font-semibold text-gray-800 break-words">{{ ev.title }}</div>
+                                        <div v-if="ev.description" class="text-[11px] text-gray-500 break-words">{{ ev.description }}</div>
+                                    </div>
+                                    <n-tag :type="ev.media?.length ? 'success' : 'warning'" size="small" round :bordered="false" class="flex-shrink-0">
+                                        {{ ev.media?.length ? 'Completada' : 'Pendiente' }}
+                                    </n-tag>
+                                </div>
+
+                                <div v-if="ev.media?.length" class="mt-2 grid grid-cols-3 gap-2">
+                                    <a
+                                        v-for="media in ev.media"
+                                        :key="media.id"
+                                        :href="media.url"
+                                        target="_blank"
+                                        rel="noopener"
+                                        class="block"
+                                    >
+                                        <img
+                                            v-if="isImageMedia(media)"
+                                            :src="media.url"
+                                            :alt="media.file_name"
+                                            class="h-16 w-full rounded-lg border border-gray-200 object-cover"
+                                        />
+                                        <div v-else class="flex h-16 w-full flex-col items-center justify-center gap-1 rounded-lg border border-gray-200 bg-white px-1 text-center">
+                                            <n-icon size="18" class="text-gray-400"><DocumentOutline/></n-icon>
+                                            <span class="w-full truncate text-[9px] text-gray-500">{{ media.file_name }}</span>
+                                        </div>
+                                    </a>
+                                </div>
+
+                                <div class="mt-2">
+                                    <input
+                                        :id="`dash-evidence-input-${ev.id}`"
+                                        type="file"
+                                        class="hidden"
+                                        multiple
+                                        accept="image/*,application/pdf"
+                                        @change="(event) => uploadEvidence(event, ev)"
+                                    />
+                                    <n-button
+                                        dashed
+                                        size="small"
+                                        type="primary"
+                                        class="w-full"
+                                        :loading="uploadingEvidenceId === ev.id"
+                                        @click="triggerEvidenceInput(ev.id)"
+                                    >
+                                        <template #icon><n-icon><CloudUploadOutline/></n-icon></template>
+                                        {{ ev.media?.length ? 'Agregar más archivos' : 'Subir evidencia' }}
+                                    </n-button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-2 text-[10px] text-gray-500 italic">
+                            * Puedes subir fotos o PDF directamente aquí; se guardan en la Orden de Servicio vinculada.
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Columna Derecha: Chat y Notas -->
                 <div class="w-full md:w-1/2 flex-col bg-gray-50/50 flex-1 md:h-auto h-full"
-                     :class="showMobileComments ? 'flex' : 'hidden md:flex'">
+                     :class="activeTab === 'comments' ? 'flex' : 'hidden md:flex'">
                     <div class="p-4 border-b border-gray-100 bg-white text-xs font-bold text-gray-500 flex justify-between items-center shadow-[0_2px_10px_-3px_rgba(0,0,0,0.05)] z-10 flex-shrink-0">
                         <span class="flex items-center gap-1.5"><n-icon size="16"><ChatbubbleOutline/></n-icon> COMENTARIOS Y NOTAS</span>
                         <n-badge :value="task.comments?.length || 0" type="info" />
@@ -457,13 +667,36 @@ const formatCurrency = (value) => {
             </div>
             
             <template #footer v-if="task">
-                <div class="flex justify-end items-center px-4 py-3 bg-gray-50/50 border-t border-gray-100 gap-3">
-                    <n-button v-if="hasPermission('pms.delete')" @click="confirmDelete" type="error" secondary>
+                <div class="flex flex-col gap-2 px-3 py-3 bg-gray-50/50 border-t border-gray-100 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-3 sm:px-4">
+                    <n-button
+                        v-if="nextStatus"
+                        class="order-1 w-full font-bold sm:order-none sm:mr-auto sm:w-auto md:hidden"
+                        type="primary"
+                        :loading="isAdvancing"
+                        @click="handleStatusChange(nextStatus)"
+                    >
+                        <template #icon><n-icon><component :is="nextStatusInfo.icon" /></n-icon></template>
+                        {{ nextStatus }}
+                    </n-button>
+
+                    <n-button
+                        v-if="hasPermission('pms.delete')"
+                        class="order-3 w-full sm:order-none sm:w-auto"
+                        type="error"
+                        secondary
+                        @click="confirmDelete"
+                    >
                         <template #icon><n-icon><TrashOutline/></n-icon></template>
                         Eliminar
                     </n-button>
                     <!-- Emitimos 'edit' al padre para que maneje la apertura del form -->
-                    <n-button v-if="hasPermission('pms.edit')" @click="$emit('edit', task)" type="primary" secondary>
+                    <n-button
+                        v-if="hasPermission('pms.edit')"
+                        class="order-2 w-full sm:order-none sm:w-auto"
+                        type="primary"
+                        secondary
+                        @click="$emit('edit', task)"
+                    >
                         <template #icon><n-icon><CreateOutline/></n-icon></template>
                         Editar Tarea Completa
                     </n-button>

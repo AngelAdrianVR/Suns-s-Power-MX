@@ -293,6 +293,7 @@ class TaskController extends Controller
             'start_date' => 'nullable|date', 
             'finish_date' => 'nullable|date', 
             'priority' => 'required|in:Baja,Media,Alta',
+            'service_type' => 'nullable|in:Mantenimiento,Nueva orden',
             'user_ids' => 'nullable|array', 
             'user_ids.*' => 'exists:users,id'
         ]);
@@ -307,6 +308,7 @@ class TaskController extends Controller
                 'created_by' => Auth::id(),
                 'status' => 'Pendiente',
                 'priority' => $validated['priority'],
+                'service_type' => $validated['service_type'] ?? null,
                 'start_date' => $validated['start_date'] ?? null,
                 'due_date' => $validated['due_date'] ?? null,
                 'finish_date' => $validated['finish_date'] ?? null,
@@ -346,7 +348,7 @@ class TaskController extends Controller
     {
         $user = Auth::user();
         
-        $isFullEdit = $request->hasAny(['title', 'description', 'priority', 'due_date']);
+        $isFullEdit = $request->hasAny(['title', 'description', 'priority', 'due_date', 'service_type']);
         $isSchedule = $request->hasAny(['start_date', 'user_ids']);
         $isStatusChange = $request->has('status');
         
@@ -368,6 +370,7 @@ class TaskController extends Controller
             'description' => 'nullable|string',
             'status' => 'sometimes|in:Pendiente,En Proceso,Completado,Detenido',
             'priority' => 'sometimes|in:Baja,Media,Alta',
+            'service_type' => 'nullable|in:Mantenimiento,Nueva orden',
             'start_date' => 'nullable|date',
             'due_date' => 'nullable|date',
             'finish_date' => 'nullable|date',

@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Client;
 use App\Models\Payment;
+use App\Models\PortalPayment;
+use App\Models\ServiceOrder;
 use App\Models\TechnicalVisit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -493,9 +495,11 @@ class ClientController extends Controller
         $search = $request->input('search');
         $paymentMethod = $request->input('payment_method');
         $delinquency = $request->input('delinquency'); // 'late' o 'defaulted'
+        $sort = $request->input('sort'); // 'last_payment' o null (orden alfabético)
 
         $allClients = Client::where('branch_id', $branchId)
             ->whereHas('serviceOrders', fn($q) => $q->whereNotIn('status', ['Cancelado', 'Cotización']))
+            ->withMax('payments as last_payment_date', 'payment_date')
             ->with(['contacts', 'serviceOrders' => fn($q) => $q->whereNotIn('status', ['Cancelado', 'Cotización'])
                 ->select('id', 'client_id', 'status', 'total_amount', 'created_at', 'payment_method', 'down_payment')
                 ->withSum('payments as total_paid', 'amount')
@@ -601,7 +605,8 @@ class ClientController extends Controller
             if (empty($orders)) return null;
             return ['id' => $client->id, 'name' => $client->name, 'tax_id' => $client->tax_id,
                 'phone' => $client->contacts->first()?->phone, 'total_debt' => $totalDebt,
-                'total_paid' => $totalPaid, 'balance' => $totalDebt - $totalPaid, 'orders' => $orders];
+                'total_paid' => $totalPaid, 'balance' => $totalDebt - $totalPaid,
+                'last_payment_date' => $client->last_payment_date, 'orders' => $orders];
         })->filter()->values();
 
         // Aplicar filtros server-side
@@ -630,6 +635,14 @@ class ClientController extends Controller
             )->values();
         }
 
+        // Orden cronológico por último pago registrado (solo clientes con pagos)
+        if ($sort === 'last_payment') {
+            $allData = $allData
+                ->filter(fn($c) => !empty($c['last_payment_date']))
+                ->sortByDesc(fn($c) => $c['last_payment_date'])
+                ->values();
+        }
+
         $total = $allData->count();
         $paginated = $allData->forPage($page, $perPage)->values();
 
@@ -654,6 +667,145 @@ class ClientController extends Controller
             'monthlyProjection' => $globalMonthlyProjection,
             'grandTotalProjected' => $grandTotalProjected,
             'grandTotalReceived' => $grandTotalReceived,
+        ]);
+    }
+
+    /**
+     * API JSON: Todos los pagos de un cliente, agrupados por orden de servicio.
+     * Cada pago incluye los comprobantes (media) que se hayan subido.
+     */
+    public function apiClientPayments(Client $client)
+    {
+        $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
+        if ($client->branch_id !== $branchId) {
+            return response()->json(['error' => 'No autorizado.'], 403);
+        }
+
+        $payments = Payment::where('client_id', $client->id)
+            ->with('serviceOrder:id,service_number,system_type,total_amount,status')
+            ->orderByDesc('payment_date')
+            ->orderByDesc('id')
+            ->get();
+
+        // Abonos subidos por el cliente desde el portal (pendientes de validar o ya procesados)
+        $portalPayments = PortalPayment::where('client_id', $client->id)
+            ->with('media')
+            ->orderByDesc('payment_date')
+            ->orderByDesc('id')
+            ->get();
+
+        $mapPortalPayment = fn (PortalPayment $portalPayment) => [
+            'id' => $portalPayment->id,
+            'service_order_id' => $portalPayment->service_order_id,
+            'installment_number' => $portalPayment->installment_number,
+            'amount' => round((float) $portalPayment->amount, 2),
+            'payment_date' => $portalPayment->payment_date?->format('Y-m-d'),
+            'method' => $portalPayment->method,
+            'reference' => $portalPayment->reference,
+            'notes' => $portalPayment->notes,
+            'status' => $portalPayment->status,
+            'rejection_reason' => $portalPayment->rejection_reason,
+            'validated_at' => $portalPayment->validated_at?->format('Y-m-d H:i'),
+            'created_at' => $portalPayment->created_at?->format('Y-m-d H:i'),
+            'receipts' => $portalPayment->getMedia('receipts')->map(fn ($media) => [
+                'id' => $media->id,
+                'name' => $media->file_name,
+                'url' => $media->getUrl(),
+                'mime_type' => $media->mime_type,
+                'size' => $media->human_readable_size,
+            ])->values(),
+        ];
+
+        $portalByOrder = $portalPayments->groupBy(fn ($portalPayment) => $portalPayment->service_order_id ?? 0);
+
+        $groups = $payments
+            ->groupBy(fn ($payment) => $payment->service_order_id ?? 0)
+            ->map(function ($items) use ($portalByOrder, $mapPortalPayment) {
+                $order = $items->first()->serviceOrder;
+                $amount = round((float) $items->sum('amount'), 2);
+                $interest = round((float) $items->sum('interest_amount'), 2);
+                $principal = round($amount - $interest, 2);
+                $total = round((float) ($order->total_amount ?? 0), 2);
+                $orderKey = $order?->id ?? 0;
+
+                return [
+                    'service_order_id' => $order?->id,
+                    'service_number' => $order?->service_number,
+                    'status' => $order?->status,
+                    'system_type' => $order?->system_type,
+                    'total_amount' => $total,
+                    'principal_paid' => $principal,
+                    'interest_paid' => $interest,
+                    'balance' => $order ? round(max(0, $total - $principal), 2) : 0.0,
+                    'portal_payments' => $portalByOrder->get($orderKey, collect())
+                        ->map($mapPortalPayment)->values(),
+                    'payments' => $items->map(fn ($payment) => [
+                        'id' => $payment->id,
+                        'payment_date' => $payment->payment_date?->format('Y-m-d'),
+                        'amount' => round((float) $payment->amount, 2),
+                        'interest_amount' => round((float) $payment->interest_amount, 2),
+                        'method' => $payment->method,
+                        'reference' => $payment->reference,
+                        'notes' => $payment->notes,
+                        'installment_number' => $payment->installment_number,
+                        'from_portal' => (bool) $payment->portal_payment_id,
+                        'receipts' => collect(['receipts', 'payments', 'default'])
+                            ->flatMap(fn ($collection) => $payment->getMedia($collection))
+                            ->map(fn ($media) => [
+                                'id' => $media->id,
+                                'name' => $media->file_name,
+                                'url' => $media->getUrl(),
+                                'mime_type' => $media->mime_type,
+                                'size' => $media->human_readable_size,
+                            ])->values(),
+                    ])->values(),
+                ];
+            })
+            ->values();
+
+        // Órdenes con abonos del portal pero sin ningún pago aplicado todavía
+        $orphanKeys = $portalByOrder->keys()->diff($groups->pluck('service_order_id')->map(fn ($id) => $id ?? 0));
+
+        if ($orphanKeys->isNotEmpty()) {
+            $orders = ServiceOrder::whereIn('id', $orphanKeys->filter()->values())
+                ->get(['id', 'service_number', 'system_type', 'total_amount', 'status'])
+                ->keyBy('id');
+
+            foreach ($orphanKeys as $key) {
+                $order = $orders->get($key);
+
+                $groups->push([
+                    'service_order_id' => $order?->id,
+                    'service_number' => $order?->service_number,
+                    'status' => $order?->status,
+                    'system_type' => $order?->system_type,
+                    'total_amount' => round((float) ($order->total_amount ?? 0), 2),
+                    'principal_paid' => 0.0,
+                    'interest_paid' => 0.0,
+                    'balance' => round((float) ($order->total_amount ?? 0), 2),
+                    'portal_payments' => $portalByOrder->get($key, collect())->map($mapPortalPayment)->values(),
+                    'payments' => [],
+                ]);
+            }
+        }
+
+        $groups = $groups->sortByDesc(fn ($group) => collect($group['portal_payments'])->max('payment_date')
+            ?: collect($group['payments'])->max('payment_date'))->values();
+
+        return response()->json([
+            'client' => [
+                'id' => $client->id,
+                'name' => $client->name,
+                'tax_id' => $client->tax_id,
+            ],
+            'totals' => [
+                'payments_count' => $payments->count(),
+                'amount' => round((float) $payments->sum('amount'), 2),
+                'interest' => round((float) $payments->sum('interest_amount'), 2),
+                'principal' => round((float) $payments->sum('amount') - (float) $payments->sum('interest_amount'), 2),
+                'portal_pending' => $portalPayments->where('status', PortalPayment::STATUS_IN_REVIEW)->count(),
+            ],
+            'groups' => $groups,
         ]);
     }
 

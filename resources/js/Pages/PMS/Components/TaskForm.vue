@@ -32,6 +32,7 @@ const form = useForm({
     title: props.task?.title || '',
     description: props.task?.description || '',
     priority: props.task?.priority || 'Media',
+    service_type: props.task?.service_type || null,
     status: props.task?.status || 'Pendiente',
     start_date: props.task?.start_date ? parseISO(props.task.start_date).getTime() : null,
     due_date: props.task?.due_date ? parseISO(props.task.due_date).getTime() : null,
@@ -78,6 +79,11 @@ const priorityOptions = [
     { label: 'Alta', value: 'Alta' },
     { label: 'Media', value: 'Media' },
     { label: 'Baja', value: 'Baja' }
+];
+
+const serviceTypeOptions = [
+    { label: 'Mantenimiento', value: 'Mantenimiento' },
+    { label: 'Nueva orden', value: 'Nueva orden' }
 ];
 
 const statusOptions = [
@@ -159,11 +165,20 @@ const submit = () => {
             <n-input v-model:value="form.description" type="textarea" placeholder="Detalles de la tarea..." :rows="3" />
         </n-form-item>
 
-        <div class="grid grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <n-form-item label="Prioridad" required>
                 <n-select v-model:value="form.priority" :options="priorityOptions" />
             </n-form-item>
-            
+
+            <n-form-item label="Tipo de servicio">
+                <n-select
+                    v-model:value="form.service_type"
+                    :options="serviceTypeOptions"
+                    placeholder="Selecciona el tipo"
+                    clearable
+                />
+            </n-form-item>
+
             <n-form-item label="Estatus" v-if="task" required>
                 <n-select v-model:value="form.status" :options="statusOptions" />
             </n-form-item>

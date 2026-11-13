@@ -30,6 +30,7 @@ use App\Http\Controllers\SystemTypeController;
 use App\Http\Controllers\SystemTypeProductController;
 use App\Http\Controllers\TechnicalVisitController;
 use App\Http\Controllers\ServiceDocumentationController;
+use App\Http\Controllers\ProcessFlowController;
 
 // Ruta Raíz: Muestra el estado de carga (animación)
 Route::get('/', function () {
@@ -60,6 +61,7 @@ Route::middleware([
 ])->group(function () {
     // Rutas de Dashboard
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/tareas', [DashboardController::class, 'dayTasks'])->name('dashboard.dayTasks');
 
     // --- RUTAS DE NOTIFICACIONES (PARA EL DROPDOWN) ---
     Route::patch('/notifications/{id}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
@@ -81,6 +83,9 @@ Route::middleware([
     Route::resource('evidence-templates', EvidenceTemplateController::class)->only(['store', 'update', 'destroy']);
     Route::post('/evidence-templates/reorder', [EvidenceTemplateController::class, 'reorder'])->name('evidence-templates.reorder');
     Route::post('/task-templates/reorder', [TaskTemplateController::class, 'reorder'])->name('task-templates.reorder');
+
+    // Diagrama del proceso operativo (solo administradores, validado en el controlador)
+    Route::get('/diagrama-procesos', [ProcessFlowController::class, 'index'])->name('process-flow.index');
 
 
     // Gestión de Tipos de Sistema
@@ -386,6 +391,10 @@ Route::patch('/api/clients/{client}/coordinates', [ClientController::class, 'upd
 // API interna para el componente Vue (obtener deudas)
 Route::get('/api/clients/{client}/pending-orders', [PaymentController::class, 'getPendingOrders'])
 ->name('api.clients.pending-orders');
+// API interna: pagos del cliente agrupados por orden de servicio (cartera de deuda)
+Route::get('/api/clients/{client}/payments', [ClientController::class, 'apiClientPayments'])
+    ->name('api.clients.payments')
+    ->middleware('auth');
 Route::post('/clients/{client}/documents', [ClientController::class, 'uploadDocument'])->name('clients.documents.store');
 
 

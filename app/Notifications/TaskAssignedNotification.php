@@ -48,7 +48,7 @@ class TaskAssignedNotification extends Notification
             'title' => 'Nueva Tarea Asignada',
             'message' => "<b>{$this->assignedBy->name}</b> te ha asignado la tarea <b>{$this->task->title}</b>{$contexto}.",
             'icon' => 'fa-solid fa-briefcase',
-            'url' => route('tasks.index'), // Redirige al dashboard de tareas
+            'url' => route('tasks.index', [], false), // Ruta relativa para que funcione en cualquier dominio
             'type' => 'task_assignment',
             'task_id' => $this->task->id
         ];
