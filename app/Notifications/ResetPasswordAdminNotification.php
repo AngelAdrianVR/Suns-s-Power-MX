@@ -45,8 +45,8 @@ class ResetPasswordAdminNotification extends Notification
             // Icono para el frontend (FontAwesome o similar)
             'icon' => 'fa-solid fa-key',
             
-            // URL a la que redirige al hacer clic (ej. al perfil del usuario para editarlo)
-            'url' => route('users.edit', $this->requester->id),
+            // URL relativa a la que redirige al hacer clic (perfil del usuario)
+            'url' => route('users.edit', $this->requester->id, false),
             
             // Tipo de notificación para lógica frontend si fuera necesario
             'type' => 'security_alert'

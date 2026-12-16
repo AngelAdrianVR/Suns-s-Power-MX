@@ -22,6 +22,7 @@ class Task extends Model
         'status', // Pendiente, En Proceso, Completada, Detenido
         'order',
         'priority',
+        'service_type',
         'taskable_id',  
         'taskable_type',
         'is_recurring',

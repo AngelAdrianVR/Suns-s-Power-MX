@@ -1,8 +1,9 @@
 <script setup>
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, onMounted, nextTick, watch } from 'vue';
 import { Head } from '@inertiajs/vue3';
 import axios from 'axios';
 import { createDiscreteApi } from 'naive-ui';
+import ArcoField from './Components/ArcoField.vue';
 
 const props = defineProps({
     order: Object,
@@ -16,14 +17,45 @@ const { notification } = createDiscreteApi(['notification']);
 const isLinking = ref(false);
 const linked = ref(props.linked);
 
-// Estado local editable (todo lo que va entre corchetes en la carta)
+// Todos los textos y campos del documento viven aquí; los textos fijos se
+// editan solo con el modo edición activo y se guardan con los campos dinámicos.
 const fields = ref({ ...(props.fields || {}) });
+const removedFields = ref([]);
 const snapshotRef = ref(JSON.stringify(props.fields || {}));
+const snapshotRemoved = ref([]);
+const isEditing = ref(false);
 
-const hasDirty = computed(() => JSON.stringify(fields.value) !== snapshotRef.value);
+const hasDirty = computed(() =>
+    JSON.stringify(fields.value) !== snapshotRef.value
+    || JSON.stringify([...removedFields.value].sort()) !== JSON.stringify([...snapshotRemoved.value].sort())
+);
 
 const updateSnapshot = () => {
     snapshotRef.value = JSON.stringify(fields.value);
+    snapshotRemoved.value = [...removedFields.value];
+};
+
+const visible = (key) => !removedFields.value.includes(key);
+
+const removeField = (key) => {
+    if (!visible(key)) return;
+    removedFields.value = [...removedFields.value, key];
+};
+
+const restoreFields = () => {
+    removedFields.value = [];
+};
+
+const commitText = (key, event) => {
+    const text = (event.target.innerText || '').replace(/\u00a0/g, ' ');
+    fields.value[key] = text;
+};
+
+const onPaste = (event) => {
+    if (!isEditing.value) return;
+    event.preventDefault();
+    const text = event.clipboardData?.getData('text/plain') || '';
+    document.execCommand('insertText', false, text);
 };
 
 // --- Auto-ajuste de ancho de los campos editables ---
@@ -35,14 +67,20 @@ const autoResize = (el) => {
     el.style.width = `${Math.max(el.scrollWidth + 4, min)}px`;
 };
 
+const resizeFields = () => {
+    document.querySelectorAll('.field-input').forEach(autoResize);
+};
+
 const onFieldInput = (event) => {
     if (event.target && event.target.classList.contains('field-input')) {
         autoResize(event.target);
     }
 };
 
+watch(removedFields, () => nextTick(resizeFields), { deep: true });
+
 onMounted(() => {
-    document.querySelectorAll('.field-input').forEach(autoResize);
+    resizeFields();
 });
 
 const linkToOrder = async () => {
@@ -51,6 +89,7 @@ const linkToOrder = async () => {
     try {
         await axios.post(route('service-orders.solicitud-arco-cfe.link', props.order.id), {
             fields: fields.value,
+            removed_fields: removedFields.value,
         });
         linked.value = true;
         updateSnapshot();
@@ -76,90 +115,262 @@ const print = () => window.print();
 <template>
     <Head :title="`Solicitud Arco CFE · Orden #${order.id}`" />
     <div class="doc-page">
-        <div class="doc-sheet" @input="onFieldInput">
+        <div v-if="isEditing" class="edit-hint print:hidden">
+            <span>Modo edición: haz clic en cualquier texto para modificarlo y usa la × para eliminar campos dinámicos.</span>
+            <button v-if="removedFields.length" type="button" class="restore-btn" @click="restoreFields">
+                Restaurar campos eliminados ({{ removedFields.length }})
+            </button>
+        </div>
 
-            <!-- FECHA (editable) -->
+        <div class="doc-sheet" @input="onFieldInput" @paste="onPaste">
+
             <div class="letter-head">
-                <input
+                <ArcoField
+                    v-if="visible('fecha')"
                     v-model="fields.fecha"
-                    class="field-input text-right"
-                    style="min-width: 120px;"
+                    :editing="isEditing"
+                    :min-width="120"
                     placeholder="dd/mm/aaaa"
+                    class="text-right"
+                    @remove="removeField('fecha')"
                 />
             </div>
 
-            <div class="addressee">Comisión Federal de Electricidad</div>
+            <div class="addressee">
+                <span
+                    class="text-edit"
+                    :class="{ editing: isEditing }"
+                    :contenteditable="isEditing ? 'true' : 'false'"
+                    spellcheck="false"
+                    @blur="commitText('t_addressee', $event)"
+                    @keydown.enter.prevent
+                >{{ fields.t_addressee }}</span>
+            </div>
 
-            <!-- PÁRRAFO INICIAL -->
             <p class="paragraph">
-                Por medio del presente solicito que el servicio no.
-                <input v-model="fields.servicio" class="field-input" style="min-width: 150px;" placeholder="n° de servicio" />
-                a nombre de
-                <input v-model="fields.cliente" class="field-input" style="min-width: 220px;" placeholder="nombre del cliente" />
-                ubicado en
-                <input v-model="fields.domicilio" class="field-input" style="min-width: 450px;" placeholder="domicilio" />
-                ,
-                <a v-if="fields.maps_url" :href="fields.maps_url" target="_blank" class="maps-link">VER</a>
-                <span v-else class="font-bold">VER</span>
-                <!-- <input
-                    v-model="fields.maps_url"
-                    class="field-input maps-input"
-                    style="width: 230px;"
-                    placeholder="enlace de Google Maps"
-                    title="Enlace del mapa (VER)"
-                /> -->
-                sea rectificado y/o actualizado de la siguiente forma:
+                <span
+                    class="text-edit"
+                    :class="{ editing: isEditing }"
+                    :contenteditable="isEditing ? 'true' : 'false'"
+                    spellcheck="false"
+                    @blur="commitText('t_solicito', $event)"
+                    @keydown.enter.prevent
+                >{{ fields.t_solicito }}</span>{{ ' ' }}<ArcoField
+                    v-if="visible('servicio')"
+                    v-model="fields.servicio"
+                    :editing="isEditing"
+                    :min-width="150"
+                    placeholder="n° de servicio"
+                    @remove="removeField('servicio')"
+                />{{ ' ' }}<span
+                    class="text-edit"
+                    :class="{ editing: isEditing }"
+                    :contenteditable="isEditing ? 'true' : 'false'"
+                    spellcheck="false"
+                    @blur="commitText('t_a_nombre_de', $event)"
+                    @keydown.enter.prevent
+                >{{ fields.t_a_nombre_de }}</span>{{ ' ' }}<ArcoField
+                    v-if="visible('cliente')"
+                    v-model="fields.cliente"
+                    :editing="isEditing"
+                    :min-width="220"
+                    placeholder="nombre del cliente"
+                    @remove="removeField('cliente')"
+                />{{ ' ' }}<span
+                    class="text-edit"
+                    :class="{ editing: isEditing }"
+                    :contenteditable="isEditing ? 'true' : 'false'"
+                    spellcheck="false"
+                    @blur="commitText('t_ubicado_en', $event)"
+                    @keydown.enter.prevent
+                >{{ fields.t_ubicado_en }}</span>{{ ' ' }}<ArcoField
+                    v-if="visible('domicilio')"
+                    v-model="fields.domicilio"
+                    :editing="isEditing"
+                    :min-width="450"
+                    placeholder="domicilio"
+                    @remove="removeField('domicilio')"
+                /><span v-if="visible('domicilio')">.</span>{{ ' ' }}<a
+                    v-if="fields.maps_url"
+                    :href="fields.maps_url"
+                    target="_blank"
+                    class="maps-link"
+                    @click="isEditing && $event.preventDefault()"
+                ><span
+                    class="text-edit"
+                    :class="{ editing: isEditing }"
+                    :contenteditable="isEditing ? 'true' : 'false'"
+                    spellcheck="false"
+                    @blur="commitText('t_ver', $event)"
+                    @keydown.enter.prevent
+                >{{ fields.t_ver }}</span></a><strong v-else class="font-bold"><span
+                    class="text-edit"
+                    :class="{ editing: isEditing }"
+                    :contenteditable="isEditing ? 'true' : 'false'"
+                    spellcheck="false"
+                    @blur="commitText('t_ver', $event)"
+                    @keydown.enter.prevent
+                >{{ fields.t_ver }}</span></strong>{{ ' ' }}<span
+                    class="text-edit"
+                    :class="{ editing: isEditing }"
+                    :contenteditable="isEditing ? 'true' : 'false'"
+                    spellcheck="false"
+                    @blur="commitText('t_sea_rectificado', $event)"
+                    @keydown.enter.prevent
+                >{{ fields.t_sea_rectificado }}</span>
             </p>
 
             <ul class="letter-list">
                 <li>
-                    • Actualizados los datos fiscales con timbrado, RFC:
-                    <input v-model="fields.rfc" class="field-input" style="min-width: 150px;" placeholder="RFC" />.
-                    Régimen fiscal:
-                    <input v-model="fields.regimen" class="field-input" style="min-width: 430px;" placeholder="régimen fiscal" />,
-                    Uso de CFDI:
-                    <input v-model="fields.uso_cfdi" class="field-input" style="min-width: 190px;" placeholder="uso de CFDI" />.
+                    <span
+                        class="text-edit"
+                        :class="{ editing: isEditing }"
+                        :contenteditable="isEditing ? 'true' : 'false'"
+                        spellcheck="false"
+                        @blur="commitText('t_datos_fiscales', $event)"
+                        @keydown.enter.prevent
+                    >{{ fields.t_datos_fiscales }}</span>{{ ' ' }}<ArcoField
+                        v-if="visible('rfc')"
+                        v-model="fields.rfc"
+                        :editing="isEditing"
+                        :min-width="150"
+                        placeholder="RFC"
+                        @remove="removeField('rfc')"
+                    /><span v-if="visible('rfc')">.</span>{{ ' ' }}<span
+                        class="text-edit"
+                        :class="{ editing: isEditing }"
+                        :contenteditable="isEditing ? 'true' : 'false'"
+                        spellcheck="false"
+                        @blur="commitText('t_regimen', $event)"
+                        @keydown.enter.prevent
+                    >{{ fields.t_regimen }}</span>{{ ' ' }}<ArcoField
+                        v-if="visible('regimen')"
+                        v-model="fields.regimen"
+                        :editing="isEditing"
+                        :min-width="430"
+                        placeholder="régimen fiscal"
+                        @remove="removeField('regimen')"
+                    /><span v-if="visible('regimen')">,</span>{{ ' ' }}<span
+                        class="text-edit"
+                        :class="{ editing: isEditing }"
+                        :contenteditable="isEditing ? 'true' : 'false'"
+                        spellcheck="false"
+                        @blur="commitText('t_uso_cfdi', $event)"
+                        @keydown.enter.prevent
+                    >{{ fields.t_uso_cfdi }}</span>{{ ' ' }}<ArcoField
+                        v-if="visible('uso_cfdi')"
+                        v-model="fields.uso_cfdi"
+                        :editing="isEditing"
+                        :min-width="190"
+                        placeholder="uso de CFDI"
+                        @remove="removeField('uso_cfdi')"
+                    /><span v-if="visible('uso_cfdi')">.</span>
                 </li>
                 <li>
-                    • Actualizado los medios de contacto: número de teléfono:
-                    <input v-model="fields.telefono" class="field-input" style="min-width: 140px;" placeholder="teléfono" />
-                    y correo electrónico:
-                    <input v-model="fields.correo" class="field-input" style="min-width: 280px;" placeholder="correo electrónico" />.
+                    <span
+                        class="text-edit"
+                        :class="{ editing: isEditing }"
+                        :contenteditable="isEditing ? 'true' : 'false'"
+                        spellcheck="false"
+                        @blur="commitText('t_medios_contacto', $event)"
+                        @keydown.enter.prevent
+                    >{{ fields.t_medios_contacto }}</span>{{ ' ' }}<ArcoField
+                        v-if="visible('telefono')"
+                        v-model="fields.telefono"
+                        :editing="isEditing"
+                        :min-width="140"
+                        placeholder="teléfono"
+                        @remove="removeField('telefono')"
+                    />{{ ' ' }}<span
+                        class="text-edit"
+                        :class="{ editing: isEditing }"
+                        :contenteditable="isEditing ? 'true' : 'false'"
+                        spellcheck="false"
+                        @blur="commitText('t_y_correo', $event)"
+                        @keydown.enter.prevent
+                    >{{ fields.t_y_correo }}</span>{{ ' ' }}<ArcoField
+                        v-if="visible('correo')"
+                        v-model="fields.correo"
+                        :editing="isEditing"
+                        :min-width="280"
+                        placeholder="correo electrónico"
+                        @remove="removeField('correo')"
+                    /><span v-if="visible('correo')">.</span>
                 </li>
                 <li>
-                    • Actualizado
-                    <input v-model="fields.calle" class="field-input" style="min-width: 200px;" placeholder="calle" />
-                    a entre calles
-                    <input v-model="fields.entre_calles" class="field-input" style="min-width: 240px;" placeholder="entre calles" />.
+                    <span
+                        class="text-edit"
+                        :class="{ editing: isEditing }"
+                        :contenteditable="isEditing ? 'true' : 'false'"
+                        spellcheck="false"
+                        @blur="commitText('t_actualizado_calle', $event)"
+                        @keydown.enter.prevent
+                    >{{ fields.t_actualizado_calle }}</span>{{ ' ' }}<ArcoField
+                        v-if="visible('calle')"
+                        v-model="fields.calle"
+                        :editing="isEditing"
+                        :min-width="200"
+                        placeholder="calle"
+                        @remove="removeField('calle')"
+                    />{{ ' ' }}<span
+                        class="text-edit"
+                        :class="{ editing: isEditing }"
+                        :contenteditable="isEditing ? 'true' : 'false'"
+                        spellcheck="false"
+                        @blur="commitText('t_entre_calles', $event)"
+                        @keydown.enter.prevent
+                    >{{ fields.t_entre_calles }}</span>{{ ' ' }}<ArcoField
+                        v-if="visible('entre_calles')"
+                        v-model="fields.entre_calles"
+                        :editing="isEditing"
+                        :min-width="240"
+                        placeholder="entre calles"
+                        @remove="removeField('entre_calles')"
+                    /><span v-if="visible('entre_calles')">.</span>
                 </li>
                 <li>
-                    • Rectificado nombre del titular
-                    <input v-model="fields.titular" class="field-input" style="min-width: 270px;" placeholder="nombre del titular" />.
+                    <span
+                        class="text-edit"
+                        :class="{ editing: isEditing }"
+                        :contenteditable="isEditing ? 'true' : 'false'"
+                        spellcheck="false"
+                        @blur="commitText('t_rectificado_titular', $event)"
+                        @keydown.enter.prevent
+                    >{{ fields.t_rectificado_titular }}</span>{{ ' ' }}<ArcoField
+                        v-if="visible('titular')"
+                        v-model="fields.titular"
+                        :editing="isEditing"
+                        :min-width="270"
+                        placeholder="nombre del titular"
+                        @remove="removeField('titular')"
+                    /><span v-if="visible('titular')">.</span>
                 </li>
             </ul>
 
-            <!-- <p>Atentamente</p> -->
-
-            <!-- LÍNEA DE FIRMA -->
             <div class="signature">
                 <div class="signature-line"></div>
-                <!-- <div class="signature-label">Firma</div> -->
-                <input
+                <ArcoField
+                    v-if="visible('firma_nombre')"
                     v-model="fields.firma_nombre"
-                    class="field-input signer-name-input"
-                    style="min-width: 300px;"
+                    :editing="isEditing"
+                    :min-width="300"
                     placeholder="Nombre de quien firma"
+                    class="signer-name-input"
+                    @remove="removeField('firma_nombre')"
                 />
             </div>
-
-            <!-- Pie discreto -->
-            <!-- <div class="doc-footer">
-                ORDEN #{{ order.id }} · GENERADO {{ generated_at }}
-            </div> -->
         </div>
 
         <!-- BOTONES FLOTANTES (NO IMPRIMIBLES) -->
         <div class="fixed bottom-8 right-8 print:hidden flex flex-col gap-3 items-end z-50">
+            <button
+                type="button"
+                @click="isEditing = !isEditing"
+                class="px-5 py-3 rounded-full shadow-lg transition-colors flex items-center gap-2 font-bold text-sm"
+                :class="isEditing ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'bg-white text-gray-800 border border-gray-300 hover:bg-gray-50'"
+            >
+                {{ isEditing ? 'Terminar edición' : 'Editar texto' }}
+            </button>
             <button
                 v-if="!linked"
                 @click="linkToOrder"
@@ -202,6 +413,41 @@ const print = () => window.print();
     background: #f3f4f6;
     min-height: 100vh;
     padding: 1rem 0;
+}
+
+.edit-hint {
+    position: fixed;
+    top: 1rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    max-width: 90vw;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1d4ed8;
+    border-radius: 9999px;
+    padding: 0.5rem 1rem;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.restore-btn {
+    background: #ffffff;
+    border: 1px solid #93c5fd;
+    color: #1d4ed8;
+    border-radius: 9999px;
+    padding: 0.2rem 0.6rem;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.restore-btn:hover {
+    background: #dbeafe;
 }
 
 .doc-sheet {
@@ -247,28 +493,48 @@ const print = () => window.print();
     text-align: justify;
 }
 
-/* Campos editables: en negritas, integrados con el texto */
-.field-input {
-    border: none;
+/* Texto fijo: editable solo cuando el modo edición está activo */
+.text-edit {
     outline: none;
-    background: transparent;
+    border-radius: 2px;
+}
+
+.text-edit.editing {
+    cursor: text;
+}
+
+.text-edit.editing:hover,
+.text-edit.editing:focus {
+    background: #eff6ff;
+    outline: 1px dashed #60a5fa;
+}
+
+/* Campos dinámicos: siempre con recuadro y placeholder en pantalla */
+.arco-field {
+    position: relative;
+    display: inline-block;
+    vertical-align: baseline;
+}
+
+.field-input {
+    outline: none;
+    background: #f8fafc;
     font-family: inherit;
     font-size: inherit;
     color: #000;
     font-weight: 700;
-    padding: 0 2px;
+    padding: 0 4px;
     margin: 0;
     min-width: 40px;
-    border-radius: 0;
-    box-shadow: none;
-    border-bottom: 1px dashed transparent;
+    border: 1px dashed #cbd5e1;
+    border-radius: 4px;
 }
 
 .field-input:hover,
 .field-input:focus {
     background: #fefce8;
+    border-color: #f59e0b;
     box-shadow: 0 0 0 1px #f59e0b;
-    border-radius: 2px;
 }
 
 .field-input::placeholder {
@@ -276,14 +542,39 @@ const print = () => window.print();
     color: #9ca3af;
 }
 
+.letter-head .field-input {
+    text-align: right;
+}
+
+.field-remove {
+    position: absolute;
+    top: -0.65rem;
+    right: -0.55rem;
+    width: 1.15rem;
+    height: 1.15rem;
+    border-radius: 9999px;
+    border: none;
+    background: #ef4444;
+    color: #fff;
+    font-size: 0.8rem;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+    z-index: 5;
+    padding: 0;
+}
+
+.field-remove:hover {
+    background: #dc2626;
+}
+
 .maps-link {
     font-weight: 700;
     color: #1e3a8a;
     text-decoration: underline;
-}
-
-.maps-input {
-    margin-left: 4px;
 }
 
 .signature {
@@ -296,27 +587,13 @@ const print = () => window.print();
     margin: 0 auto;
 }
 
-.signature-label {
-    margin-top: 5px;
-    text-align: center;
-    font-size: 10px;
-    color: #374151;
-}
-
 .signer-name-input {
     display: block;
     margin: 14px auto 0;
     text-align: center;
 }
 
-.doc-footer {
-    position: absolute;
-    bottom: 14mm;
-    left: 20mm;
-    right: 20mm;
-    font-size: 9px;
-    color: #9ca3af;
-    font-family: ui-monospace, monospace;
+.signer-name-input .field-input {
     text-align: center;
 }
 
@@ -338,12 +615,28 @@ const print = () => window.print();
         padding: 0;
     }
 
-    .doc-footer { display: none; }
-
     .field-input {
         border: none !important;
         background: transparent !important;
         box-shadow: none !important;
+        padding: 0 2px !important;
+        border-radius: 0 !important;
+    }
+
+    .field-input::placeholder {
+        color: transparent !important;
+    }
+
+    .text-edit,
+    .text-edit.editing:hover,
+    .text-edit.editing:focus {
+        background: transparent !important;
+        outline: none !important;
+    }
+
+    .field-remove,
+    .edit-hint {
+        display: none !important;
     }
 
     .print\:hidden { display: none !important; }

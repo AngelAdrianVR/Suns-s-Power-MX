@@ -31,11 +31,27 @@ const unreadNotificationsCount = computed(() => {
 });
 
 // Métodos
+const resolveNotificationUrl = (rawUrl) => {
+    if (!rawUrl || rawUrl === '#') return null;
+
+    try {
+        // Las notificaciones guardan la URL con el dominio con el que fueron creadas
+        // (p. ej. producción). Navegamos siempre dentro de la app actual usando solo la ruta.
+        const parsed = new URL(rawUrl, window.location.origin);
+
+        if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+
+        return parsed.pathname + parsed.search + parsed.hash;
+    } catch {
+        return null;
+    }
+};
+
 const handleNotificationClick = (notification) => {
-    const url = notification.data.url || '#';
+    const url = resolveNotificationUrl(notification.data.url);
     
     const visit = () => {
-        if (url !== '#') router.visit(url);
+        if (url) router.visit(url);
         showPopover.value = false;
     };
 

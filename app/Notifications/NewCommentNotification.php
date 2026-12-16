@@ -42,7 +42,7 @@ class NewCommentNotification extends Notification
             'title' => 'Nuevo Comentario en Tarea',
             'message' => "<b>{$this->sender->name}</b> comentó en la tarea <b>{$taskTitle}</b> de la orden #<b>{$orderId}</b>: \"{$shortBody}\"",
             'icon' => 'fa-regular fa-comments',
-            'url' => route('service-orders.show', $orderId),
+            'url' => route('service-orders.show', $orderId, false),
             'type' => 'new_comment',
             'task_id' => $this->task->id,
             'comment_id' => $this->comment->id

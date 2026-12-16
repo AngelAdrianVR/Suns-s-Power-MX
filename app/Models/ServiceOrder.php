@@ -35,6 +35,7 @@ class ServiceOrder extends Model implements HasMedia
         'voltage',           // <-- NUEVO
         'number_of_wires',   // <-- NUEVO
         'number_of_units',   // <-- NUEVO
+        'panel_count',       // Cantidad de paneles solares instalados
         'panel_serials',     // Números de serie de los paneles instalados (arreglo)
         'microinverters',    // Datos editables de los microinversores (modelo y serie por rama)
         'unit_capacity',     // <-- NUEVO
@@ -74,6 +75,7 @@ class ServiceOrder extends Model implements HasMedia
         'installation_lng' => 'decimal:8',
         'panel_serials' => 'array',       // Números de serie de paneles
         'microinverters' => 'array',      // Datos de microinversores del diagrama
+        'panel_count' => 'integer',
         'unit_capacity' => 'decimal:2',   // <-- NUEVO
         'total_capacity' => 'decimal:2',  // <-- NUEVO
         'down_payment' => 'decimal:2',

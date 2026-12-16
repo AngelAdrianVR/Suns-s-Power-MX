@@ -9,6 +9,7 @@ const props = defineProps({
     monthlyProjection: Array,
     grandTotalProjected: Number,
     grandTotalReceived: Number,
+    canViewGlobalMoneyTotals: { type: Boolean, default: false },
     generatedAt: String,
 });
 
@@ -130,7 +131,7 @@ const printReport = () => {
                         </div>
 
                         <!-- Resumen -->
-                        <div class="grid grid-cols-3 gap-4 mt-6">
+                        <div class="grid gap-4 mt-6" :class="canViewGlobalMoneyTotals ? 'grid-cols-3' : 'grid-cols-2'">
                             <div class="bg-indigo-50 rounded-xl p-4 text-center">
                                 <p class="text-2xl font-black text-indigo-600">{{ totalClients }}</p>
                                 <p class="text-xs text-indigo-400 font-bold uppercase">Clientes con Deuda</p>
@@ -139,15 +140,15 @@ const printReport = () => {
                                 <p class="text-2xl font-black text-amber-600">{{ totalOrders }}</p>
                                 <p class="text-xs text-amber-400 font-bold uppercase">Órdenes Pendientes</p>
                             </div>
-                            <div class="bg-red-50 rounded-xl p-4 text-center">
+                            <div v-if="canViewGlobalMoneyTotals" class="bg-red-50 rounded-xl p-4 text-center">
                                 <p class="text-2xl font-black text-red-600">{{ formatCurrency(grandTotal) }}</p>
                                 <p class="text-xs text-red-400 font-bold uppercase">Saldo Total Vencido</p>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Proyección Mensual -->
-                    <div v-if="monthlyProjection?.length" class="px-4 sm:px-10 py-6 border-b border-gray-100">
+                    <!-- Proyección Mensual (requiere collection.view_global_totals) -->
+                    <div v-if="canViewGlobalMoneyTotals && monthlyProjection?.length" class="px-4 sm:px-10 py-6 border-b border-gray-100">
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center gap-2">
                                 <div class="w-2 h-2 rounded-full bg-emerald-500"></div>
@@ -333,8 +334,8 @@ const printReport = () => {
                                     </tr>
                                 </template>
 
-                                <!-- Gran Total -->
-                                <tr class="bg-indigo-50 border-t-2 border-indigo-200">
+                                <!-- Gran Total (requiere collection.view_global_totals) -->
+                                <tr v-if="canViewGlobalMoneyTotals" class="bg-indigo-50 border-t-2 border-indigo-200">
                                     <td colspan="5" class="py-3 px-3 text-right text-sm font-black text-indigo-800 uppercase">
                                         Total General
                                     </td>

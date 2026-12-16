@@ -107,6 +107,15 @@ class User extends Authenticatable implements HasMedia
 
     // --- Accessors ---
 
+    /**
+     * Habilita el acceso a totales y proyecciones generales de dinero.
+     * Se controla con el permiso "collection.view_global_totals" desde Roles y Permisos.
+     */
+    public function canViewGlobalMoneyTotals(): bool
+    {
+        return $this->checkPermissionTo('collection.view_global_totals');
+    }
+
     public function getFullNameLabelAttribute(): string
     {
         return trim("{$this->first_name} {$this->paternal_surname} {$this->maternal_surname}");
