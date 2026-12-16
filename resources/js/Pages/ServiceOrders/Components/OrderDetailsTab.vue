@@ -162,8 +162,14 @@ const saveSerials = async () => {
                     <span v-else class="text-gray-400 italic">-</span>
                 </n-descriptions-item>
 
-                <n-descriptions-item label="Unidades instaladas">
+                <n-descriptions-item label="Microinversores">
                     <span v-if="order.number_of_units" class="font-medium text-gray-800">{{ order.number_of_units }}
+                        pzs</span>
+                    <span v-else class="text-gray-400 italic">-</span>
+                </n-descriptions-item>
+
+                <n-descriptions-item label="Paneles solares">
+                    <span v-if="order.panel_count" class="font-medium text-gray-800">{{ order.panel_count }}
                         pzs</span>
                     <span v-else class="text-gray-400 italic">-</span>
                 </n-descriptions-item>

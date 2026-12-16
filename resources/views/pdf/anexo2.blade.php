@@ -3,26 +3,39 @@
 <head>
     <meta charset="utf-8">
     <title>Anexo 2 · Orden {{ $order->id }}</title>
+    @php
+        /* Calibri no está disponible en todos los servidores: Carlito es su clon métrico libre.
+           Si el deploy no incluyó los archivos de fuente se usa DejaVu Sans en lugar de fallar. */
+        $carlitoRegular = resource_path('fonts/Carlito-Regular.ttf');
+        $carlitoBold = resource_path('fonts/Carlito-Bold.ttf');
+        $carlitoItalic = resource_path('fonts/Carlito-Italic.ttf');
+        $hasCarlito = is_file($carlitoRegular) && is_file($carlitoBold);
+    @endphp
     <style>
-        /* Calibri no está disponible en todos los servidores: Carlito es su clon métrico libre */
+        @if (is_file($carlitoRegular))
         @font-face {
             font-family: 'Carlito';
             font-style: normal;
             font-weight: normal;
-            src: url("{{ str_replace('\\', '/', resource_path('fonts/Carlito-Regular.ttf')) }}") format('truetype');
+            src: url("{{ str_replace('\\', '/', $carlitoRegular) }}") format('truetype');
         }
+        @endif
+        @if (is_file($carlitoBold))
         @font-face {
             font-family: 'Carlito';
             font-style: normal;
             font-weight: bold;
-            src: url("{{ str_replace('\\', '/', resource_path('fonts/Carlito-Bold.ttf')) }}") format('truetype');
+            src: url("{{ str_replace('\\', '/', $carlitoBold) }}") format('truetype');
         }
+        @endif
+        @if (is_file($carlitoItalic))
         @font-face {
             font-family: 'Carlito';
             font-style: italic;
             font-weight: normal;
-            src: url("{{ str_replace('\\', '/', resource_path('fonts/Carlito-Italic.ttf')) }}") format('truetype');
+            src: url("{{ str_replace('\\', '/', $carlitoItalic) }}") format('truetype');
         }
+        @endif
 
         @page {
             size: A4;
@@ -30,7 +43,7 @@
         }
 
         * {
-            font-family: 'Carlito', 'DejaVu Sans', sans-serif;
+            font-family: @if ($hasCarlito)'Carlito', @endif 'DejaVu Sans', sans-serif;
             color: #000;
         }
 

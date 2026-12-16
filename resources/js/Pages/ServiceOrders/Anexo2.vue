@@ -123,8 +123,8 @@ const linkToOrder = async () => {
     } catch (error) {
         notification.error({
             title: 'Error',
-            content: 'No se pudo vincular el Anexo 2 a la orden de servicio.',
-            duration: 5000
+            content: error?.response?.data?.error || 'No se pudo vincular el Anexo 2 a la orden de servicio.',
+            duration: 8000
         });
     } finally {
         isLinking.value = false;

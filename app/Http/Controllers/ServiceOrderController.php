@@ -207,6 +207,7 @@ class ServiceOrderController extends Controller
             'voltage' => 'nullable|in:110V,220V,440V',           
             'number_of_wires' => 'nullable|integer|in:1,2,3',    
             'number_of_units' => 'nullable|integer|min:0',       
+            'panel_count' => 'nullable|integer|min:0',
             'unit_capacity' => 'nullable|numeric|min:0',         
             'total_capacity' => 'nullable|numeric|min:0',        
             'meter_number' => 'nullable|string|max:255',
@@ -581,6 +582,7 @@ class ServiceOrderController extends Controller
             'voltage' => 'nullable|in:110V,220V,440V',           
             'number_of_wires' => 'nullable|integer|in:1,2,3',    
             'number_of_units' => 'nullable|integer|min:0',       
+            'panel_count' => 'nullable|integer|min:0',
             'unit_capacity' => 'nullable|numeric|min:0',         
             'total_capacity' => 'nullable|numeric|min:0',        
             'meter_number' => 'nullable|string|max:255', 
@@ -1922,6 +1924,50 @@ class ServiceOrderController extends Controller
     }
 
     /**
+     * Textos fijos de la Solicitud Arco CFE. Se envían al frontend y al PDF para
+     * que el usuario pueda editarlos desde el modo edición.
+     */
+    private function solicitudArcoCfeTextDefaults(): array
+    {
+        return [
+            't_addressee' => 'Comisión Federal de Electricidad',
+            't_solicito' => 'Por medio del presente solicito que el servicio no.',
+            't_a_nombre_de' => 'a nombre de',
+            't_ubicado_en' => 'ubicado en',
+            't_ver' => 'VER',
+            't_sea_rectificado' => 'sea rectificado y/o actualizado de la siguiente forma:',
+            't_datos_fiscales' => '• Actualizados los datos fiscales con timbrado, RFC:',
+            't_regimen' => 'Régimen fiscal:',
+            't_uso_cfdi' => 'Uso de CFDI:',
+            't_medios_contacto' => '• Actualizado los medios de contacto: número de teléfono:',
+            't_y_correo' => 'y correo electrónico:',
+            't_actualizado_calle' => '• Actualizado',
+            't_entre_calles' => 'a entre calles',
+            't_rectificado_titular' => '• Rectificado nombre del titular',
+        ];
+    }
+
+    private function solicitudArcoCfeDynamicDefaults(): array
+    {
+        return [
+            'fecha' => now()->format('d/m/Y'),
+            'servicio' => '',
+            'cliente' => '',
+            'domicilio' => '',
+            'maps_url' => '',
+            'rfc' => '',
+            'regimen' => 'Sueldos y Salarios e Ingresos Asimilados a Salarios',
+            'uso_cfdi' => 'Sin efectos fiscales',
+            'telefono' => '',
+            'correo' => '',
+            'calle' => '',
+            'entre_calles' => '',
+            'titular' => '',
+            'firma_nombre' => '',
+        ];
+    }
+
+    /**
      * Vista de la Solicitud Arco CFE (pestaña nueva, sin AppLayout).
      * GET /ordenes-servicio/{serviceOrder}/solicitud-arco-cfe
      */
@@ -1936,7 +1982,7 @@ class ServiceOrderController extends Controller
 
         $contact = $serviceOrder->client?->contacts->first();
 
-        $fields = [
+        $fields = array_merge($this->solicitudArcoCfeTextDefaults(), [
             'fecha' => now()->format('d/m/Y'),
             'servicio' => (string) ($serviceOrder->service_number ?? ''),
             'cliente' => (string) ($serviceOrder->client?->name ?? ''),
@@ -1951,7 +1997,7 @@ class ServiceOrderController extends Controller
             'entre_calles' => '',
             'titular' => (string) ($serviceOrder->client?->name ?? ''),
             'firma_nombre' => '',
-        ];
+        ]);
 
         return Inertia::render('ServiceOrders/SolicitudArcoCfe', [
             'order' => [
@@ -1977,28 +2023,22 @@ class ServiceOrderController extends Controller
 
         $validated = $request->validate([
             'fields' => 'required|array',
-            'fields.*' => 'nullable|string|max:500',
+            'fields.*' => 'nullable|string|max:2000',
+            'removed_fields' => 'nullable|array',
+            'removed_fields.*' => 'string|max:100',
         ]);
 
-        $fields = array_merge([
-            'fecha' => now()->format('d/m/Y'),
-            'servicio' => '',
-            'cliente' => '',
-            'domicilio' => '',
-            'maps_url' => '',
-            'rfc' => '',
-            'regimen' => 'Sueldos y Salarios e Ingresos Asimilados a Salarios',
-            'uso_cfdi' => 'Sin efectos fiscales',
-            'telefono' => '',
-            'correo' => '',
-            'calle' => '',
-            'entre_calles' => '',
-            'titular' => '',
-            'firma_nombre' => '',
-        ], $validated['fields']);
+        $fields = array_merge(
+            $this->solicitudArcoCfeTextDefaults(),
+            $this->solicitudArcoCfeDynamicDefaults(),
+            $validated['fields']
+        );
+
+        $removedFields = $validated['removed_fields'] ?? [];
 
         $pdf = Pdf::loadView('pdf.solicitud-arco-cfe', [
             'fields' => $fields,
+            'removedFields' => $removedFields,
             'order' => $serviceOrder,
             'generatedAt' => now(),
         ])->setPaper('letter');
@@ -2605,22 +2645,23 @@ class ServiceOrderController extends Controller
     }
 
     /**
-     * Texto del campo "No de unidades de generación": N UNIDADES DE C W
-     * (cantidad de unidades y capacidad unitaria en Watts de la orden).
+     * Texto del campo "Cantidad de paneles y capacidad de ellos":
+     * N PANELES DE C W, donde C = capacidad bruta (kW) / cantidad de paneles.
      */
-    private function generationUnitsText(ServiceOrder $serviceOrder): string
+    private function panelsText(ServiceOrder $serviceOrder): string
     {
-        $units = (int) ($serviceOrder->number_of_units ?? 0);
-        $capacity = (float) ($serviceOrder->unit_capacity ?? 0);
+        $panels = (int) ($serviceOrder->panel_count ?? 0);
+        $grossKw = (float) ($serviceOrder->total_capacity ?? 0);
 
-        $parts = [];
-
-        if ($units > 0) {
-            $parts[] = $units.' UNIDADES';
+        if ($panels <= 0) {
+            return '';
         }
 
-        if ($capacity > 0) {
-            $watts = rtrim(rtrim(number_format($capacity, 2, '.', ''), '0'), '.');
+        $parts = [$panels.' PANELES'];
+
+        if ($grossKw > 0) {
+            $watts = round(($grossKw * 1000) / $panels, 2);
+            $watts = rtrim(rtrim(number_format($watts, 2, '.', ''), '0'), '.');
             $parts[] = $watts.' W';
         }
 
@@ -2710,7 +2751,7 @@ class ServiceOrderController extends Controller
             'manifiesto' => 'Si',
             'tecnologia' => 'solar',
             'tecnologia_otro' => '',
-            'num_unidades' => $this->generationUnitsText($serviceOrder),
+            'num_unidades' => $this->panelsText($serviceOrder),
             'combustible_principal' => '',
             'combustible_secundario' => '',
 
@@ -2833,28 +2874,42 @@ class ServiceOrderController extends Controller
         // Todo el texto del documento en mayúsculas (los correos van en minúsculas)
         $fields = $this->lowerCaseEmails($this->upperCaseFields($fields));
 
-        $pdf = Pdf::loadView('pdf.anexo2', [
-            'fields' => $fields,
-            'order' => $serviceOrder,
-            'generatedAt' => now(),
-        ])->setPaper('letter');
-
-        $fileName = 'anexo-2-orden-'.$serviceOrder->id.'.pdf';
-
-        // Se reemplaza el anexo vinculado anterior (si existe) para no duplicar
-        $serviceOrder->clearMediaCollection('anexo2');
-
-        $tmpPath = tempnam(sys_get_temp_dir(), 'anexo2');
-        file_put_contents($tmpPath, $pdf->output());
-
         try {
-            $serviceOrder->addMedia($tmpPath)
-                ->usingName('Anexo 2')
-                ->usingFileName($fileName)
-                ->withCustomProperties(['category' => 'anexo2'])
-                ->toMediaCollection('anexo2');
-        } finally {
-            @unlink($tmpPath);
+            $pdf = Pdf::loadView('pdf.anexo2', [
+                'fields' => $fields,
+                'order' => $serviceOrder,
+                'generatedAt' => now(),
+            ])->setPaper('letter');
+
+            $fileName = 'anexo-2-orden-'.$serviceOrder->id.'.pdf';
+
+            // Se reemplaza el anexo vinculado anterior (si existe) para no duplicar
+            $serviceOrder->clearMediaCollection('anexo2');
+
+            $tmpPath = tempnam(sys_get_temp_dir(), 'anexo2');
+            file_put_contents($tmpPath, $pdf->output());
+
+            try {
+                $serviceOrder->addMedia($tmpPath)
+                    ->usingName('Anexo 2')
+                    ->usingFileName($fileName)
+                    ->withCustomProperties(['category' => 'anexo2'])
+                    ->toMediaCollection('anexo2');
+            } finally {
+                @unlink($tmpPath);
+            }
+        } catch (\Throwable $e) {
+            Log::error('Error al generar o vincular el Anexo 2', [
+                'service_order_id' => $serviceOrder->id,
+                'message' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'error' => 'No se pudo generar o guardar el Anexo 2. Revisa storage/logs/laravel.log para el detalle.'
+                    . (config('app.debug') ? ' (' . $e->getMessage() . ')' : ''),
+            ], 500);
         }
 
         return response()->json([

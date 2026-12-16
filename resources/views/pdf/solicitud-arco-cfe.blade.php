@@ -23,49 +23,64 @@
     </style>
 </head>
 <body>
+    @php
+        $removed = $removedFields ?? [];
+        $isRemoved = fn (string $key) => in_array($key, $removed, true);
+    @endphp
 
-    <div class="letter-head">{{ $fields['fecha'] ?: '&nbsp;' }}</div>
+    <div class="letter-head">
+        @if (!$isRemoved('fecha')){{ $fields['fecha'] ?: '&nbsp;' }}@endif
+    </div>
 
-    <div class="addressee">Comisión Federal de Electricidad</div>
+    <div class="addressee">{{ $fields['t_addressee'] ?? 'Comisión Federal de Electricidad' }}</div>
 
     <p class="paragraph">
-        Por medio del presente solicito que el servicio no. <strong>{{ $fields['servicio'] ?: '______' }}</strong>
-        a nombre de <strong>{{ $fields['cliente'] ?: '______' }}</strong> ubicado en
-        <strong>{{ $fields['domicilio'] ?: '______' }}</strong>,
+        {{ $fields['t_solicito'] ?? 'Por medio del presente solicito que el servicio no.' }}
+        @if (!$isRemoved('servicio'))<strong>{{ $fields['servicio'] ?: '______' }}</strong>@endif
+        {{ $fields['t_a_nombre_de'] ?? 'a nombre de' }}
+        @if (!$isRemoved('cliente'))<strong>{{ $fields['cliente'] ?: '______' }}</strong>@endif
+        {{ $fields['t_ubicado_en'] ?? 'ubicado en' }}
+        @if (!$isRemoved('domicilio'))<strong>{{ $fields['domicilio'] ?: '______' }}</strong>,@endif
         @if (!empty($fields['maps_url']))
-            <a href="{{ $fields['maps_url'] }}">VER</a>
+            <a href="{{ $fields['maps_url'] }}">{{ $fields['t_ver'] ?? 'VER' }}</a>
         @else
-            <strong>VER</strong>
+            <strong>{{ $fields['t_ver'] ?? 'VER' }}</strong>
         @endif
-        sea rectificado y/o actualizado de la siguiente forma:
+        {{ $fields['t_sea_rectificado'] ?? 'sea rectificado y/o actualizado de la siguiente forma:' }}
     </p>
 
     <ul class="list">
         <li>
-            • Actualizados los datos fiscales con timbrado, RFC: <strong>{{ $fields['rfc'] ?: '______' }}</strong>.
-            Régimen fiscal: <strong>{{ $fields['regimen'] ?: '______' }}</strong>,
-            Uso de CFDI: <strong>{{ $fields['uso_cfdi'] ?: '______' }}</strong>.
+            {{ $fields['t_datos_fiscales'] ?? '• Actualizados los datos fiscales con timbrado, RFC:' }}
+            @if (!$isRemoved('rfc'))<strong>{{ $fields['rfc'] ?: '______' }}</strong>.@endif
+            {{ $fields['t_regimen'] ?? 'Régimen fiscal:' }}
+            @if (!$isRemoved('regimen'))<strong>{{ $fields['regimen'] ?: '______' }}</strong>,@endif
+            {{ $fields['t_uso_cfdi'] ?? 'Uso de CFDI:' }}
+            @if (!$isRemoved('uso_cfdi'))<strong>{{ $fields['uso_cfdi'] ?: '______' }}</strong>.@endif
         </li>
         <li>
-            • Actualizado los medios de contacto: número de teléfono:
-            <strong>{{ $fields['telefono'] ?: '______' }}</strong> y correo electrónico:
-            <strong>{{ $fields['correo'] ?: '______' }}</strong>.
+            {{ $fields['t_medios_contacto'] ?? '• Actualizado los medios de contacto: número de teléfono:' }}
+            @if (!$isRemoved('telefono'))<strong>{{ $fields['telefono'] ?: '______' }}</strong>@endif
+            {{ $fields['t_y_correo'] ?? 'y correo electrónico:' }}
+            @if (!$isRemoved('correo'))<strong>{{ $fields['correo'] ?: '______' }}</strong>.@endif
         </li>
         <li>
-            • Actualizado <strong>{{ $fields['calle'] ?: '______' }}</strong> a entre calles
-            <strong>{{ $fields['entre_calles'] ?: '______' }}</strong>.
+            {{ $fields['t_actualizado_calle'] ?? '• Actualizado' }}
+            @if (!$isRemoved('calle'))<strong>{{ $fields['calle'] ?: '______' }}</strong>@endif
+            {{ $fields['t_entre_calles'] ?? 'a entre calles' }}
+            @if (!$isRemoved('entre_calles'))<strong>{{ $fields['entre_calles'] ?: '______' }}</strong>.@endif
         </li>
         <li>
-            • Rectificado nombre del titular <strong>{{ $fields['titular'] ?: '______' }}</strong>.
+            {{ $fields['t_rectificado_titular'] ?? '• Rectificado nombre del titular' }}
+            @if (!$isRemoved('titular'))<strong>{{ $fields['titular'] ?: '______' }}</strong>.@endif
         </li>
     </ul>
 
-    {{-- <p>Atentamente</p> --}}
-
     <div class="signature">
         <div class="line">&nbsp;</div>
-        {{-- <div class="label">Firma</div> --}}
-        <div class="signer-name">{{ $fields['firma_nombre'] ?? '' }}</div>
+        @if (!$isRemoved('firma_nombre'))
+            <div class="signer-name">{{ $fields['firma_nombre'] ?? '' }}</div>
+        @endif
     </div>
 
 </body>

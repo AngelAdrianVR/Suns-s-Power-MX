@@ -393,7 +393,12 @@ class UserController extends Controller
             ]);
         }
 
-        $user->delete();
+        DB::transaction(function () use ($user) {
+            // Desvincular tareas y limpiar contactos de emergencia (polimórficos, sin FK).
+            $user->tasks()->detach();
+            $user->contacts()->delete();
+            $user->delete();
+        });
 
         return redirect()->route('users.index')->with('flash', [
             'type' => 'success',
