@@ -223,6 +223,7 @@ const form = useForm({
     voltage: props.order?.voltage || null,
     number_of_wires: props.order?.number_of_wires || null,
     number_of_units: props.order?.number_of_units || null,
+    panel_count: props.order?.panel_count || null,
     unit_capacity: props.order?.unit_capacity ? Number(props.order.unit_capacity) : null,
     total_capacity: props.order?.total_capacity ? Number(props.order.total_capacity) : 0,
 
@@ -588,8 +589,14 @@ const removeConditioningTask = (index) => {
                             <n-grid-item class="hidden m:block"></n-grid-item>
 
                             <n-grid-item>
-                                <n-form-item label="Cantidad de Uni. (microinversores)" path="number_of_units">
+                                <n-form-item label="Cantidad de Microinversores" path="number_of_units">
                                     <n-input-number v-model:value="form.number_of_units" :min="0" placeholder="Ej. 10" class="w-full" clearable />
+                                </n-form-item>
+                            </n-grid-item>
+
+                            <n-grid-item>
+                                <n-form-item label="Cantidad de Paneles Solares" path="panel_count">
+                                    <n-input-number v-model:value="form.panel_count" :min="0" placeholder="Ej. 20" class="w-full" clearable />
                                 </n-form-item>
                             </n-grid-item>
 

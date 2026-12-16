@@ -124,6 +124,9 @@ export default {
             const current = (routePattern) => route().current(routePattern);
             const user = this.$page.props.auth.user;
             const hasPermission = (permission) => this.$page.props.auth.permissions?.includes(permission);
+            const isAdmin = (this.$page.props.auth.roles || [])
+                .map((role) => role.toLowerCase())
+                .some((role) => ['admin', 'administrador', 'super admin', 'gerente'].includes(role));
 
             const icons = {
                 dashboard: '<svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>',
@@ -263,8 +266,8 @@ export default {
                     label: 'Configuraciones',
                     icon: icons.settings,
                     route: 'roles.index', 
-                    active: current('roles.*') || current('task-templates.*') || current('service-documentation.*'), 
-                    show: hasPermission('roles.index') || hasPermission('task-templates.index') || hasPermission('service_documentation.config'),
+                    active: current('roles.*') || current('task-templates.*') || current('service-documentation.*') || current('process-flow.*'), 
+                    show: hasPermission('roles.index') || hasPermission('task-templates.index') || hasPermission('service_documentation.config') || isAdmin,
                     children: [
                         {
                             label: 'Roles y Permisos',
@@ -283,6 +286,12 @@ export default {
                             route: 'service-documentation.index',
                             active: current('service-documentation.*'),
                             show: hasPermission('service_documentation.config')
+                        },
+                        {
+                            label: 'Diagrama de procesos',
+                            route: 'process-flow.index',
+                            active: current('process-flow.*'),
+                            show: isAdmin
                         },
                     ]
                 },

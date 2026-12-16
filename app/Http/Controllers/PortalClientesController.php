@@ -31,7 +31,10 @@ class PortalClientesController extends Controller
 
             $pagos = [
                 'pending_count' => (clone $pendingQuery)->count(),
-                'pending_amount' => (float) (clone $pendingQuery)->sum('amount'),
+                // El monto global pendiente requiere el permiso collection.view_global_totals.
+                'pending_amount' => Auth::user()->canViewGlobalMoneyTotals()
+                    ? (float) (clone $pendingQuery)->sum('amount')
+                    : null,
             ];
         }
 

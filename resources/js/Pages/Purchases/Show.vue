@@ -334,8 +334,8 @@ export default {
                                         <n-avatar
                                             round
                                             :size="32"
-                                            :src="order.requestor.profile_photo_url"
-                                            :fallback-src="'https://ui-avatars.com/api/?name=' + order.requestor.name"
+                                            :src="order.requestor?.profile_photo_url"
+                                            :fallback-src="'https://ui-avatars.com/api/?name=' + (order.requestor?.name || 'Sistema')"
                                         />
                                         <span class="text-sm font-medium">{{ order.requestor?.name || 'Sistema' }}</span>
                                     </div>
