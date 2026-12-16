@@ -24,6 +24,7 @@ class DashboardController extends Controller
         // Recuperar el ID de la sucursal desde la sesión o del usuario
         $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
         $canViewAllTasks = Auth::user()->can('pms.view_all');
+        $canViewGlobalMoneyTotals = Auth::user()->canViewGlobalMoneyTotals();
 
         // 1. Órdenes de Servicio Pendientes
         $pendingServiceOrders = ServiceOrder::with(['client:id,name', 'technician:id,name'])
@@ -195,7 +196,7 @@ class DashboardController extends Controller
                 ->whereRaw('current_stock <= min_stock_alert')
                 ->count(),
 
-            'monthly_sales' => Auth::user()->can('sales.view_sales_amount') 
+            'monthly_sales' => $canViewGlobalMoneyTotals
                 ? ServiceOrder::where('branch_id', $branchId)
                     ->whereNotIn('status', ['Cotización', 'Cancelado'])
                     ->whereMonth('created_at', now()->month)

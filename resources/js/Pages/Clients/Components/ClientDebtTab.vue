@@ -18,7 +18,7 @@ import {
 
 const { notification } = createDiscreteApi(['notification']);
 const { openFileWithRetry } = useSecureFile();
-const { hasPermission } = usePermissions();
+const { hasPermission, canViewGlobalMoneyTotals } = usePermissions();
 
 // --- Estado ---
 const loading = ref(false);
@@ -449,8 +449,8 @@ const columns = [
 
         <n-alert v-else-if="fetchError" type="error" :title="fetchError" class="mb-4" />
 
-        <!-- Proyección Mensual -->
-        <div v-if="!loading && !fetchError && monthlyProjection.length" class="mb-4 bg-white rounded-xl border border-emerald-100 p-4">
+        <!-- Proyección Mensual (requiere collection.view_global_totals) -->
+        <div v-if="canViewGlobalMoneyTotals && !loading && !fetchError && monthlyProjection.length" class="mb-4 bg-white rounded-xl border border-emerald-100 p-4">
             <div class="flex items-center justify-between mb-3">
                 <div class="flex items-center gap-2">
                     <div class="w-2 h-2 rounded-full bg-emerald-500"></div>

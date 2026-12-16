@@ -236,6 +236,13 @@ class RoleSeeder extends Seeder
                 'description' => 'Validar abonos registrados por clientes en el portal',
                 'module' => 'Portal de Clientes'
             ],
+
+            // --- Módulo: Cobranza ---
+            [
+                'name' => 'collection.view_global_totals',
+                'description' => 'Ver totales y proyecciones generales de dinero de todos los clientes',
+                'module' => 'Cobranza'
+            ],
         ];
 
         // 3. Insertar Permisos en Base de Datos

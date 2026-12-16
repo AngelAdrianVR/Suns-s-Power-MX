@@ -46,7 +46,7 @@ const props = defineProps({
     pendingPortalPayments: Array,
 });
 
-const { hasPermission } = usePermissions();
+const { hasPermission, canViewGlobalMoneyTotals } = usePermissions();
 const { notification } = createDiscreteApi(['notification']);
 const page = usePage();
 const currentUserId = computed(() => page.props.auth?.user?.id ?? null);
@@ -518,9 +518,9 @@ const formatCurrency = (value) => {
                         </n-statistic>
                     </div>
 
-                    <div v-if="hasPermission('sales.view_sales_amount')" class="bg-white overflow-hidden shadow-sm sm:rounded-2xl p-6 transition-transform hover:scale-[1.01] relative">
+                    <div v-if="canViewGlobalMoneyTotals" class="bg-white overflow-hidden shadow-sm sm:rounded-2xl p-6 transition-transform hover:scale-[1.01] relative">
                         <div class="absolute top-2 right-2">
-                            <PermissionTooltip permission="sales.view_sales_amount" placement="left" :size="14" />
+                            <PermissionTooltip permission="collection.view_global_totals" placement="left" :size="14" />
                         </div>
                         <n-statistic label="Ventas del Mes" :value="formatCurrency(kpis.monthly_sales)">
                         </n-statistic>

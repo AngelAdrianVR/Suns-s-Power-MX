@@ -46,6 +46,9 @@ class HandleInertiaRequests extends Middleware
                 
                 // Enviamos los roles (ej: ['admin', 'vendedor'])
                 'roles' => $user ? $user->getRoleNames() : [],
+
+                // Permiso coleccionable para ver totales y proyecciones generales de dinero
+                'can_view_global_money_totals' => $user ? $user->canViewGlobalMoneyTotals() : false,
                 
                 // Enviamos TODOS los permisos directos y heredados (ej: ['crear_producto', 'ver_reportes'])
                 // pluck('name') extrae solo el string del nombre para no enviar objetos pesados

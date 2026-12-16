@@ -28,7 +28,7 @@ const cards = computed(() => {
             route: 'portal-abonos.index',
             icon: CashOutline,
             pendingCount: props.pagos?.pending_count ?? 0,
-            pendingAmount: props.pagos?.pending_amount ?? 0,
+            pendingAmount: props.pagos?.pending_amount ?? null,
         });
     }
 
@@ -97,7 +97,7 @@ const cards = computed(() => {
                                     {{ card.pendingCount === 1 ? 'abono pendiente' : 'abonos pendientes' }}
                                     de validar
                                 </span>
-                                <span class="text-xs text-amber-600">
+                                <span v-if="card.pendingAmount !== null" class="text-xs text-amber-600">
                                     {{ formatCurrency(card.pendingAmount) }} por aprobar
                                 </span>
                             </div>

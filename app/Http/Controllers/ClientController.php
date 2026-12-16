@@ -496,6 +496,7 @@ class ClientController extends Controller
         $paymentMethod = $request->input('payment_method');
         $delinquency = $request->input('delinquency'); // 'late' o 'defaulted'
         $sort = $request->input('sort'); // 'last_payment' o null (orden alfabético)
+        $canViewGlobalMoneyTotals = Auth::user()->canViewGlobalMoneyTotals();
 
         $allClients = Client::where('branch_id', $branchId)
             ->whereHas('serviceOrders', fn($q) => $q->whereNotIn('status', ['Cancelado', 'Cotización']))
@@ -509,18 +510,21 @@ class ClientController extends Controller
             ->orderBy('name')->get();
 
         // Inicializar proyección mensual (12 meses desde ahora)
+        // Solo se calcula con el permiso collection.view_global_totals; otros roles solo ven datos por cliente.
         $globalMonthlyProjection = [];
-        for ($m = 0; $m < 12; $m++) {
-            $date = now()->startOfMonth()->addMonthsNoOverflow($m);
-            $globalMonthlyProjection[] = [
-                'month' => $date->month,
-                'year' => $date->year,
-                'label' => $date->locale('es')->isoFormat('MMMM YYYY'),
-                'total' => 0,
-            ];
+        if ($canViewGlobalMoneyTotals) {
+            for ($m = 0; $m < 12; $m++) {
+                $date = now()->startOfMonth()->addMonthsNoOverflow($m);
+                $globalMonthlyProjection[] = [
+                    'month' => $date->month,
+                    'year' => $date->year,
+                    'label' => $date->locale('es')->isoFormat('MMMM YYYY'),
+                    'total' => 0,
+                ];
+            }
         }
 
-        $allData = $allClients->map(function ($client) use (&$globalMonthlyProjection) {
+        $allData = $allClients->map(function ($client) use (&$globalMonthlyProjection, $canViewGlobalMoneyTotals) {
             $totalDebt = 0; $totalPaid = 0; $orders = [];
             foreach ($client->serviceOrders as $order) {
                 $paid = (float) (($order->total_paid ?? 0) - ($order->total_interest ?? 0));
@@ -584,15 +588,17 @@ class ClientController extends Controller
                     }
                 }
 
-                // Acumular en proyección mensual global
-                foreach ($installments as $inst) {
-                    if ($inst['is_paid']) continue;
-                    $instDate = \Carbon\Carbon::parse($inst['projected_date']);
-                    $instTotal = $inst['amount'] + ($inst['interest'] ?? 0);
-                    foreach ($globalMonthlyProjection as &$mp) {
-                        if ($mp['month'] === (int) $instDate->month && $mp['year'] === (int) $instDate->year) {
-                            $mp['total'] += $instTotal;
-                            break;
+                // Acumular en proyección mensual global (permiso collection.view_global_totals)
+                if ($canViewGlobalMoneyTotals) {
+                    foreach ($installments as $inst) {
+                        if ($inst['is_paid']) continue;
+                        $instDate = \Carbon\Carbon::parse($inst['projected_date']);
+                        $instTotal = $inst['amount'] + ($inst['interest'] ?? 0);
+                        foreach ($globalMonthlyProjection as &$mp) {
+                            if ($mp['month'] === (int) $instDate->month && $mp['year'] === (int) $instDate->year) {
+                                $mp['total'] += $instTotal;
+                                break;
+                            }
                         }
                     }
                 }
@@ -646,15 +652,18 @@ class ClientController extends Controller
         $total = $allData->count();
         $paginated = $allData->forPage($page, $perPage)->values();
 
-        // Redondear y calcular totales de proyección
+        // Redondear y calcular totales de proyección (permiso collection.view_global_totals)
         $grandTotalProjected = 0;
-        $grandTotalReceived = $allData->sum('total_paid');
-        foreach ($globalMonthlyProjection as &$mp) {
-            $mp['total'] = round($mp['total'], 2);
-            $grandTotalProjected += $mp['total'];
+        $grandTotalReceived = 0;
+        if ($canViewGlobalMoneyTotals) {
+            $grandTotalReceived = $allData->sum('total_paid');
+            foreach ($globalMonthlyProjection as &$mp) {
+                $mp['total'] = round($mp['total'], 2);
+                $grandTotalProjected += $mp['total'];
+            }
+            $grandTotalProjected = round($grandTotalProjected, 2);
+            $grandTotalReceived = round($grandTotalReceived, 2);
         }
-        $grandTotalProjected = round($grandTotalProjected, 2);
-        $grandTotalReceived = round($grandTotalReceived, 2);
 
         return response()->json([
             'reportData' => $paginated,
@@ -664,7 +673,7 @@ class ClientController extends Controller
                 'total' => $total,
                 'last_page' => max(1, (int) ceil($total / $perPage)),
             ],
-            'monthlyProjection' => $globalMonthlyProjection,
+            'monthlyProjection' => $canViewGlobalMoneyTotals ? $globalMonthlyProjection : [],
             'grandTotalProjected' => $grandTotalProjected,
             'grandTotalReceived' => $grandTotalReceived,
         ]);
@@ -815,6 +824,7 @@ class ClientController extends Controller
     public function debtReport()
     {
         $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
+        $canViewGlobalMoneyTotals = Auth::user()->canViewGlobalMoneyTotals();
 
         $clients = Client::where('branch_id', $branchId)
             ->whereHas('serviceOrders', function ($q) {
@@ -832,15 +842,18 @@ class ClientController extends Controller
             ->get();
 
         // Inicializar acumulador global de proyección mensual (12 meses)
+        // Solo se calcula con el permiso collection.view_global_totals; otros roles solo ven datos por cliente.
         $globalMonthlyProjection = [];
-        for ($m = 0; $m < 12; $m++) {
-            $date = now()->startOfMonth()->addMonthsNoOverflow($m);
-            $globalMonthlyProjection[] = [
-                'month' => $date->month,
-                'year' => $date->year,
-                'label' => $date->locale('es')->isoFormat('MMMM YYYY'),
-                'total' => 0,
-            ];
+        if ($canViewGlobalMoneyTotals) {
+            for ($m = 0; $m < 12; $m++) {
+                $date = now()->startOfMonth()->addMonthsNoOverflow($m);
+                $globalMonthlyProjection[] = [
+                    'month' => $date->month,
+                    'year' => $date->year,
+                    'label' => $date->locale('es')->isoFormat('MMMM YYYY'),
+                    'total' => 0,
+                ];
+            }
         }
 
         // Totales globales para la sección de proyección
@@ -848,7 +861,7 @@ class ClientController extends Controller
         $grandTotalReceived = 0;
 
         // Filtrar solo clientes con saldo pendiente y calcular datos
-        $reportData = $clients->map(function ($client) use (&$globalMonthlyProjection, &$grandTotalProjected, &$grandTotalReceived) {
+        $reportData = $clients->map(function ($client) use (&$globalMonthlyProjection, &$grandTotalProjected, &$grandTotalReceived, $canViewGlobalMoneyTotals) {
             $totalDebt = 0;
             $totalPaid = 0;
             $orders = [];
@@ -936,15 +949,17 @@ class ClientController extends Controller
                     }
                 }
 
-                // --- Acumular en la proyección mensual global ---
-                foreach ($installments as $inst) {
-                    if ($inst['is_paid']) continue; // No contar pagadas en proyección futura
-                    $instDate = \Carbon\Carbon::parse($inst['projected_date']);
-                    $instTotal = $inst['amount'] + ($inst['interest'] ?? 0);
-                    foreach ($globalMonthlyProjection as &$mp) {
-                        if ($mp['month'] === (int) $instDate->month && $mp['year'] === (int) $instDate->year) {
-                            $mp['total'] += $instTotal;
-                            break;
+                // --- Acumular en la proyección mensual global (permiso collection.view_global_totals) ---
+                if ($canViewGlobalMoneyTotals) {
+                    foreach ($installments as $inst) {
+                        if ($inst['is_paid']) continue; // No contar pagadas en proyección futura
+                        $instDate = \Carbon\Carbon::parse($inst['projected_date']);
+                        $instTotal = $inst['amount'] + ($inst['interest'] ?? 0);
+                        foreach ($globalMonthlyProjection as &$mp) {
+                            if ($mp['month'] === (int) $instDate->month && $mp['year'] === (int) $instDate->year) {
+                                $mp['total'] += $instTotal;
+                                break;
+                            }
                         }
                     }
                 }
@@ -977,20 +992,23 @@ class ClientController extends Controller
             ];
         })->filter()->values();
 
-        // Calcular totales globales para la proyección
-        $grandTotalProjected = collect($globalMonthlyProjection)->sum('total');
-        $grandTotalReceived = $reportData->sum('total_paid');
+        // Calcular totales globales para la proyección (permiso collection.view_global_totals)
+        if ($canViewGlobalMoneyTotals) {
+            $grandTotalProjected = collect($globalMonthlyProjection)->sum('total');
+            $grandTotalReceived = $reportData->sum('total_paid');
 
-        // Redondear totales de proyección mensual
-        foreach ($globalMonthlyProjection as &$mp) {
-            $mp['total'] = round($mp['total'], 2);
+            // Redondear totales de proyección mensual
+            foreach ($globalMonthlyProjection as &$mp) {
+                $mp['total'] = round($mp['total'], 2);
+            }
         }
 
         return Inertia::render('Clients/DebtReport', [
             'reportData' => $reportData,
-            'monthlyProjection' => $globalMonthlyProjection,
-            'grandTotalProjected' => round($grandTotalProjected, 2),
-            'grandTotalReceived' => round($grandTotalReceived, 2),
+            'monthlyProjection' => $canViewGlobalMoneyTotals ? $globalMonthlyProjection : [],
+            'grandTotalProjected' => $canViewGlobalMoneyTotals ? round($grandTotalProjected, 2) : 0,
+            'grandTotalReceived' => $canViewGlobalMoneyTotals ? round($grandTotalReceived, 2) : 0,
+            'canViewGlobalMoneyTotals' => $canViewGlobalMoneyTotals,
             'generatedAt' => now()->locale('es')->isoFormat('D [de] MMMM [del] YYYY, h:mm a'),
         ]);
     }

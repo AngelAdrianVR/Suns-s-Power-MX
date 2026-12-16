@@ -46,6 +46,12 @@ Route::get('/inicio', function () {
     ]);
 });
 
+// Anexo 2 público: plantilla en blanco para imprimir/guardar, sin autenticación
+// y sin relación con órdenes de servicio.
+Route::get('/anexo2-publico', function () {
+    return Inertia::render('Anexo2Publico');
+})->name('anexo2.publico');
+
 // ---------------------------- RUTA PARA CAMBIAR SUCURSAL DESDE APPLAYOUT (BRANCH CONTEXT) --------------------------------
 Route::post('/branch/switch', [App\Http\Controllers\BranchContextController::class, 'switch'])->name('branch.switch')->middleware('auth');
 
