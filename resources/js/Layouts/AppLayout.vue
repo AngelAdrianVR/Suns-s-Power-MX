@@ -17,6 +17,7 @@ import { StorefrontOutline, MenuOutline } from '@vicons/ionicons5';
 import Banner from '@/Components/Banner.vue';
 import SideNav from '@/Components/MyComponents/SideNav.vue';
 import NotificationsDropdown from '@/Components/MyComponents/NotificationsDropdown.vue';
+import AttendanceQuickWidget from '@/Components/MyComponents/AttendanceQuickWidget.vue';
 
 defineProps({
     title: String,
@@ -127,7 +128,10 @@ const themeOverrides = {
                                 <n-icon size="24" :component="MenuOutline" />
                             </n-button>
 
-                            <div class="flex items-center gap-4">
+                            <div class="flex items-center gap-3">
+                                <!-- Registro rápido de asistencia -->
+                                <AttendanceQuickWidget />
+
                                 <!-- Notificaciones -->
                                 <NotificationsDropdown :notifications="notifications" />
 
@@ -172,7 +176,9 @@ const themeOverrides = {
                                 </Link>
                             </div>
                             
-                            <div class="flex items-center gap-3">
+                            <div class="flex items-center gap-2">
+                                <AttendanceQuickWidget />
+
                                 <NotificationsDropdown :notifications="notifications" />
 
                                 <button @click="showMobileMenu = true" class="p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors">

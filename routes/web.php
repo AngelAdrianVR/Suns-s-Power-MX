@@ -31,6 +31,8 @@ use App\Http\Controllers\SystemTypeProductController;
 use App\Http\Controllers\TechnicalVisitController;
 use App\Http\Controllers\ServiceDocumentationController;
 use App\Http\Controllers\ProcessFlowController;
+use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\AttendanceLocationController;
 
 // Ruta Raíz: Muestra el estado de carga (animación)
 Route::get('/', function () {
@@ -51,6 +53,58 @@ Route::get('/inicio', function () {
 Route::get('/anexo2-publico', function () {
     return Inertia::render('Anexo2Publico');
 })->name('anexo2.publico');
+
+// ---------------------------- RECURSOS HUMANOS: ASISTENCIAS Y CONTROL DE JORNADA --------------------------------
+Route::middleware('auth')->prefix('recursos-humanos')->group(function () {
+    // La propia jornada requiere attendance.clock; gestionar a terceros requiere attendance.manage.
+    Route::get('/asistencias', [AttendanceController::class, 'index'])
+        ->middleware('permission:attendance.clock|attendance.manage|attendance.index')
+        ->name('attendance.index');
+
+    Route::post('/asistencias/entrada', [AttendanceController::class, 'checkIn'])
+        ->middleware('permission:attendance.clock|attendance.manage')
+        ->name('attendance.check-in');
+
+    Route::post('/asistencias/salida', [AttendanceController::class, 'checkOut'])
+        ->middleware('permission:attendance.clock|attendance.manage')
+        ->name('attendance.check-out');
+
+    Route::post('/asistencias/break/inicio', [AttendanceController::class, 'breakStart'])
+        ->middleware('permission:attendance.clock|attendance.manage')
+        ->name('attendance.break-start');
+
+    Route::post('/asistencias/break/fin', [AttendanceController::class, 'breakEnd'])
+        ->middleware('permission:attendance.clock|attendance.manage')
+        ->name('attendance.break-end');
+
+    Route::get('/asistencias/exportar/excel', [AttendanceController::class, 'exportExcel'])
+        ->middleware('permission:attendance.export')
+        ->name('attendance.export.excel');
+
+    Route::get('/asistencias/exportar/pdf', [AttendanceController::class, 'exportPdf'])
+        ->middleware('permission:attendance.export')
+        ->name('attendance.export.pdf');
+
+    Route::get('/asistencias/{attendance}/evidencia/{type}', [AttendanceController::class, 'evidence'])
+        ->name('attendance.evidence');
+});
+
+// ---------------------------- CONFIGURACIONES GENERALES --------------------------------
+Route::middleware(['auth', 'permission:settings.general'])->prefix('configuraciones')->group(function () {
+    Route::get('/generales', [App\Http\Controllers\SettingController::class, 'generalIndex'])
+        ->name('settings.general.index');
+    Route::put('/generales', [App\Http\Controllers\SettingController::class, 'generalUpdate'])
+        ->name('settings.general.update');
+});
+
+// ---------------------------- CONFIGURACIONES: UBICACIONES DE ASISTENCIAS --------------------------------
+Route::middleware(['auth', 'permission:attendance.manage_locations'])
+    ->prefix('configuraciones/ubicaciones-asistencias')
+    ->group(function () {
+        Route::post('/', [AttendanceLocationController::class, 'store'])->name('attendance-locations.store');
+        Route::put('/{attendanceLocation}', [AttendanceLocationController::class, 'update'])->name('attendance-locations.update');
+        Route::delete('/{attendanceLocation}', [AttendanceLocationController::class, 'destroy'])->name('attendance-locations.destroy');
+    });
 
 // ---------------------------- RUTA PARA CAMBIAR SUCURSAL DESDE APPLAYOUT (BRANCH CONTEXT) --------------------------------
 Route::post('/branch/switch', [App\Http\Controllers\BranchContextController::class, 'switch'])->name('branch.switch')->middleware('auth');
@@ -154,6 +208,10 @@ Route::patch('/api/service-orders/{serviceOrder}/coordinates', [ServiceOrderCont
 // API: Guardar números de serie de los paneles instalados
 Route::patch('/api/service-orders/{serviceOrder}/panel-serials', [ServiceOrderController::class, 'updatePanelSerials'])
     ->name('api.service-orders.update-panel-serials')
+    ->middleware('auth');
+// API: Guardar credenciales del sistema de monitoreo
+Route::patch('/api/service-orders/{serviceOrder}/monitoring-credentials', [ServiceOrderController::class, 'updateMonitoringCredentials'])
+    ->name('api.service-orders.update-monitoring-credentials')
     ->middleware('auth');
 // API: Guardar datos editables del diagrama unifilar (series de paneles y microinversores)
 Route::patch('/api/service-orders/{serviceOrder}/diagram-data', [ServiceOrderController::class, 'updateDiagramData'])
