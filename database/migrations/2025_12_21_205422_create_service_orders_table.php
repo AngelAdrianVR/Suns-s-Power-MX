@@ -57,7 +57,7 @@ return new class extends Migration
             $table->enum('payment_method', ['Contado', '3 MSI', '6 MSI', '9 MSI', '12 MSI', 'Personalizado'])->nullable();
             $table->boolean('requires_pre_installation')->default(false);
             $table->text('pre_installation_details')->nullable();
-            $table->enum('pre_installation_assigned_to', ['Sun\'s power mx', 'Cliente', 'Otro'])->nullable();
+            $table->string('pre_installation_assigned_to')->nullable();
 
             $table->text('notes')->nullable(); 
             $table->timestamps();

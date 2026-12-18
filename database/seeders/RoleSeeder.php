@@ -243,6 +243,38 @@ class RoleSeeder extends Seeder
                 'description' => 'Ver totales y proyecciones generales de dinero de todos los clientes',
                 'module' => 'Cobranza'
             ],
+
+            // --- Módulo: Recursos Humanos ---
+            [
+                'name' => 'attendance.clock',
+                'description' => 'Registrar entrada, breaks y salida de la propia jornada laboral',
+                'module' => 'Recursos Humanos'
+            ],
+            [
+                'name' => 'attendance.manage',
+                'description' => 'Gestionar asistencias de todo el personal: registrar entradas, salidas y breaks de cualquier colaborador',
+                'module' => 'Recursos Humanos'
+            ],
+            [
+                'name' => 'attendance.index',
+                'description' => 'Consultar y filtrar los registros de asistencia del personal',
+                'module' => 'Recursos Humanos'
+            ],
+            [
+                'name' => 'attendance.export',
+                'description' => 'Exportar reportes de asistencia en Excel y PDF',
+                'module' => 'Recursos Humanos'
+            ],
+            [
+                'name' => 'attendance.manage_locations',
+                'description' => 'Gestionar ubicaciones de asistencias',
+                'module' => 'Recursos Humanos'
+            ],
+            [
+                'name' => 'attendance.select_location',
+                'description' => 'Seleccionar ubicación manual al registrar asistencias',
+                'module' => 'Recursos Humanos'
+            ],
         ];
 
         // 3. Insertar Permisos en Base de Datos
@@ -276,6 +308,7 @@ class RoleSeeder extends Seeder
             'tasks.view_board',
             'tickets.create',
             'service_documentation.generate',
+            'attendance.clock',
         ]);
 
         // Role: Técnico
@@ -288,6 +321,7 @@ class RoleSeeder extends Seeder
             'tickets.index',
             'tickets.manage', // Responder tickets asignados
             'service_documentation.generate',
+            'attendance.clock',
         ]);
 
         // Role: Almacén
@@ -300,6 +334,7 @@ class RoleSeeder extends Seeder
             'purchases.index',
             'purchases.create',
             'suppliers.create',
+            'attendance.clock',
         ]);
     }
 }

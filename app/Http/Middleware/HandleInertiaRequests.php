@@ -75,6 +75,12 @@ class HandleInertiaRequests extends Middleware
             'notifications' => $user 
                 ? $user->notifications()->latest()->take(20)->get() 
                 : [],
+
+            // Widget rápido de asistencia en la barra superior (AppLayout).
+            // Solo para usuarios con permiso de registrar su propia jornada.
+            'attendance_widget' => $user && $user->can('attendance.clock')
+                ? app(\App\Services\AttendanceService::class)->widget($user)
+                : null,
         ];
     }
 }
