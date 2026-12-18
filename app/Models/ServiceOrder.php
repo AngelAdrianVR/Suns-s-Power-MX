@@ -66,6 +66,7 @@ class ServiceOrder extends Model implements HasMedia
         'pre_installation_assigned_to',
 
         'notes',
+        'monitoring_credentials', // Credenciales del sistema de monitoreo (página, usuario, contraseña, enlace)
     ];
 
     protected $casts = [
@@ -83,6 +84,46 @@ class ServiceOrder extends Model implements HasMedia
         'extra_data' => 'array',
         'requires_pre_installation' => 'boolean',
     ];
+
+    /**
+     * Sitios de monitoreo del servicio. Siempre se expone como una lista de
+     * objetos { page_name, username, password, url }, aunque en la base de
+     * datos exista el formato anterior de un solo sitio.
+     */
+    protected function monitoringCredentials(): Attribute
+    {
+        return Attribute::make(
+            get: function ($value) {
+                $decoded = is_string($value) ? json_decode($value, true) : $value;
+
+                if (! is_array($decoded) || $decoded === []) {
+                    return [];
+                }
+
+                $items = array_is_list($decoded) ? $decoded : [$decoded];
+
+                $normalized = [];
+
+                foreach ($items as $item) {
+                    if (! is_array($item) || empty($item['page_name'])) {
+                        continue;
+                    }
+
+                    $normalized[] = [
+                        'page_name' => $item['page_name'] ?? '',
+                        'username' => $item['username'] ?? '',
+                        'password' => $item['password'] ?? '',
+                        'url' => $item['url'] ?? null,
+                    ];
+                }
+
+                return $normalized;
+            },
+            set: function ($value) {
+                return json_encode(array_values(is_array($value) ? $value : []));
+            }
+        );
+    }
 
     protected function fullInstallationAddress(): Attribute
     {

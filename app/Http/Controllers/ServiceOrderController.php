@@ -1679,6 +1679,78 @@ class ServiceOrderController extends Controller
         ]);
     }
 
+    /**
+     * API: Guarda los sitios de monitoreo del servicio (uno o varios).
+     * PATCH /api/service-orders/{serviceOrder}/monitoring-credentials
+     */
+    public function updateMonitoringCredentials(Request $request, ServiceOrder $serviceOrder)
+    {
+        $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
+        if ($serviceOrder->branch_id !== $branchId) {
+            return response()->json(['error' => 'No autorizado'], 403);
+        }
+
+        $credentials = collect($request->input('credentials', []))
+            ->map(function ($item) {
+                $item = is_array($item) ? $item : [];
+                $item['url'] = $this->normalizeMonitoringUrl($item['url'] ?? null);
+
+                return $item;
+            })
+            ->all();
+
+        $request->merge(['credentials' => $credentials]);
+
+        $validated = $request->validate([
+            'credentials' => ['required', 'array', 'min:1'],
+            'credentials.*.page_name' => ['required', 'string', 'max:255'],
+            'credentials.*.username' => ['required', 'string', 'max:255'],
+            'credentials.*.password' => ['required', 'string', 'max:255'],
+            'credentials.*.url' => ['nullable', 'url', 'max:2048'],
+        ], [
+            'credentials.required' => 'Agrega al menos un sitio de monitoreo.',
+            'credentials.min' => 'Agrega al menos un sitio de monitoreo.',
+            'credentials.*.page_name.required' => 'El nombre de la página de monitoreo es obligatorio.',
+            'credentials.*.username.required' => 'El usuario es obligatorio.',
+            'credentials.*.password.required' => 'La contraseña es obligatoria.',
+            'credentials.*.url.url' => 'El link de la página no es válido.',
+        ]);
+
+        $list = [];
+
+        foreach ($validated['credentials'] as $item) {
+            $list[] = [
+                'page_name' => trim($item['page_name']),
+                'username' => trim($item['username']),
+                'password' => $item['password'],
+                'url' => $item['url'] ?? null,
+            ];
+        }
+
+        $serviceOrder->update(['monitoring_credentials' => $list]);
+
+        return response()->json([
+            'success' => true,
+            'monitoring_credentials' => $serviceOrder->monitoring_credentials,
+            'message' => 'Sitios de monitoreo guardados correctamente.',
+        ]);
+    }
+
+    private function normalizeMonitoringUrl(?string $url): ?string
+    {
+        $url = trim((string) $url);
+
+        if ($url === '') {
+            return null;
+        }
+
+        if (! preg_match('~^[a-z][a-z0-9+.-]*://~i', $url)) {
+            $url = 'https://'.$url;
+        }
+
+        return $url;
+    }
+
     // ========================================================================
     // NÚMEROS DE SERIE DE PANELES + DIAGRAMA UNIFILAR
     // ========================================================================
