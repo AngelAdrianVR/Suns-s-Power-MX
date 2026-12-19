@@ -9,17 +9,19 @@ import OrderItemsTab from './Components/OrderItemsTab.vue';
 import OrderDetailsTab from './Components/OrderDetailsTab.vue';
 import OrderFilesTab from './Components/OrderFilesTab.vue';
 import OrderConditioningTab from './Components/OrderConditioningTab.vue';
+import OrderMonitoringTab from './Components/OrderMonitoringTab.vue';
 import ServiceDocumentationWizard from './Components/ServiceDocumentationWizard.vue';
 
 import { 
-    NButton, NTag, NCard, NGrid, NGridItem, NTabs, NTabPane, 
-    NIcon, NAvatar, NProgress, NStatistic, createDiscreteApi, NPopselect,
+    NButton, NTag, NCard, NTabs, NTabPane, 
+    NIcon, NAvatar, NBadge, createDiscreteApi, NPopselect,
     NModal, NForm, NFormItem, NInputNumber, NInput, NEmpty, NDropdown
 } from 'naive-ui';
 import { 
     ArrowBackOutline, CreateOutline, TrashOutline, LocationOutline, ChevronDownOutline, 
-    CheckmarkCircleOutline, ClipboardOutline, InformationCircleOutline, CashOutline, 
-    HardwareChipOutline, HomeOutline, SaveOutline, DocumentTextOutline, CopyOutline
+    CheckmarkCircleOutline, ClipboardOutline, InformationCircleOutline, 
+    HomeOutline, SaveOutline, DocumentTextOutline, CopyOutline, EllipsisVerticalOutline,
+    PulseOutline
 } from '@vicons/ionicons5';
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
 
@@ -80,11 +82,16 @@ const bounceTab = () => {
 };
 
 // --- ESTADO Y UTILIDADES ---
-const formatCurrency = (amount) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(amount);
+const formatMoneyMX = (amount) => {
+    const value = new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(amount ?? 0));
+    return `$${value} MXN`;
+};
 const formatDate = (dateString) => {
     if(!dateString) return 'Sin definir';
     const date = new Date(dateString);
-    return date.toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const day = date.toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric' });
+    const time = date.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+    return `${day} a las ${time}`;
 };
 
 const formattedAddress = computed(() => {
@@ -102,34 +109,48 @@ const formattedAddress = computed(() => {
     return atomized || 'Sin dirección registrada';
 });
 
-const googleMapsUrl = computed(() => {
+const mapsQuery = computed(() => {
     const o = props.order;
     if (o.installation_lat && o.installation_lng) {
-        return `https://www.google.com/maps/dir/?api=1&destination=${o.installation_lat},${o.installation_lng}`;
+        return `${o.installation_lat},${o.installation_lng}`;
     }
     const addressQuery = [
         o.installation_street, o.installation_exterior_number, o.installation_neighborhood,
         o.installation_municipality, o.installation_state, o.installation_country || 'México'
     ].filter(Boolean).join(', ');
 
-    const finalQuery = addressQuery || o.installation_address;
-    if (!finalQuery) return null;
-    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(finalQuery)}`;
+    return addressQuery || o.installation_address || null;
 });
 
+const googleMapsUrl = computed(() => {
+    if (!mapsQuery.value) return null;
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(mapsQuery.value)}`;
+});
+
+const mapsSearchUrl = computed(() => {
+    if (!mapsQuery.value) return null;
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery.value)}`;
+});
+
+const mapsEmbedUrl = computed(() => {
+    if (!mapsQuery.value) return null;
+    return `https://www.google.com/maps?q=${encodeURIComponent(mapsQuery.value)}&z=16&output=embed`;
+});
+
+const totalTasks = computed(() => props.stats?.total_tasks ?? 0);
+const completedTasks = computed(() => props.stats?.completed_tasks ?? 0);
+
 const generalProgress = computed(() => {
-    if (!props.stats || props.stats.total_tasks === 0) return 0;
-    return Math.round((props.stats.completed_tasks / props.stats.total_tasks) * 100);
+    if (totalTasks.value === 0) return 0;
+    return Math.round((completedTasks.value / totalTasks.value) * 100);
 });
 
 const allTasksCompleted = computed(() => {
-    if (!props.stats || props.stats.total_tasks === 0) return true;
-    return props.stats.completed_tasks === props.stats.total_tasks;
+    if (totalTasks.value === 0) return true;
+    return completedTasks.value === totalTasks.value;
 });
 
-const formattedTotal = computed(() =>
-  new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(props.order.total_amount ?? 0)
-);
+const formattedTotal = computed(() => formatMoneyMX(props.order.total_amount ?? 0));
 
 const paymentMethodLabel = computed(() => {
     const map = {
@@ -141,19 +162,41 @@ const paymentMethodLabel = computed(() => {
 
 const formattedDownPayment = computed(() => {
     if (!props.order.down_payment) return null;
-    return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(props.order.down_payment);
+    return formatMoneyMX(props.order.down_payment);
+});
+
+const downPaymentPercentage = computed(() => {
+    const total = Number(props.order.total_amount || 0);
+    const downPayment = Number(props.order.down_payment || 0);
+    if (total <= 0 || downPayment <= 0) return null;
+    return Math.round((downPayment / total) * 100);
 });
 
 const remainingAmount = computed(() => {
     if (!props.order.total_amount || !props.order.down_payment) return null;
     const remaining = Number(props.order.total_amount) - Number(props.order.down_payment);
     if (remaining <= 0) return null;
-    return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(remaining);
+    return formatMoneyMX(remaining);
 });
 
 const formattedPricePerModule = computed(() => {
     if (!props.order.price_per_module) return null;
-    return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(props.order.price_per_module);
+    return formatMoneyMX(props.order.price_per_module);
+});
+
+const canSeeAmounts = computed(() => props.can_view_financials && hasPermission('sales.view_sales_amount'));
+
+const showPaymentBlock = computed(() => {
+    if (!hasPermission('sales.view_sales_amount')) return false;
+    return canSeeAmounts.value || !!(props.order.payment_method || props.order.down_payment || props.order.price_per_module);
+});
+
+const monitoringSiteCount = computed(() => {
+    const list = Array.isArray(props.order.monitoring_credentials) ? props.order.monitoring_credentials : [];
+    return list.filter((row) =>
+        row && typeof row === 'object' &&
+        ['page_name', 'username', 'password', 'url'].some((key) => String(row[key] || '').trim() !== '')
+    ).length;
 });
 
 // --- INLINE EDIT: PRECIO DE MANTENIMIENTO POR MÓDULO ---
@@ -252,6 +295,32 @@ const copyCoordinates = async () => {
         notification.success({ title: 'Copiado', content: 'Coordenadas copiadas al portapapeles.', duration: 2500 });
     } catch (error) {
         notification.error({ title: 'Error', content: 'No se pudieron copiar las coordenadas.', duration: 3000 });
+    }
+};
+
+const moreOptions = computed(() => {
+    const options = [];
+    if (props.order?.client?.id) {
+        options.push({ label: 'Ver cliente', key: 'client' });
+    }
+    if (mapsSearchUrl.value) {
+        options.push({ label: 'Abrir en Google Maps', key: 'maps' });
+    }
+    if (hasCoordinates.value) {
+        options.push({ label: 'Copiar coordenadas', key: 'copy_coords' });
+    }
+    return options;
+});
+
+const handleMoreSelect = (key) => {
+    if (key === 'client') {
+        router.visit(route('clients.show', { id: props.order.client.id, tab: 'services' }));
+    }
+    if (key === 'maps') {
+        window.open(mapsSearchUrl.value, '_blank');
+    }
+    if (key === 'copy_coords') {
+        copyCoordinates();
     }
 };
 
@@ -455,22 +524,22 @@ const handleDocumentationSelect = (key) => {
 <template>
     <AppLayout :title="`Orden de servicio #${order.id}`">
         <template #header>
-            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div class="flex items-center gap-3">
-                    <Link :href="route('service-orders.index')">
+            <div class="w-full flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div class="flex items-start gap-3">
+                    <Link :href="route('service-orders.index')" class="mt-0.5">
                         <n-button circle secondary size="small">
                             <template #icon><n-icon><ArrowBackOutline /></n-icon></template>
                         </n-button>
                     </Link>
                     <div>
-                        <h2 class="font-bold text-xl text-gray-800 leading-tight flex items-center gap-2">
-                            Orden de Servicio <span class="text-indigo-600 font-mono">#{{ order.id }}</span>
-                        </h2>
-                        <div class="flex items-center gap-2 mt-1">
-                            <n-popselect 
+                        <div class="flex items-center flex-wrap gap-2">
+                            <h2 class="font-bold text-xl md:text-2xl text-gray-900 leading-tight">
+                                Orden de Servicio <span class="text-blue-600 font-mono">#{{ order.id }}</span>
+                            </h2>
+                            <n-popselect
                                 v-if="hasPermission('service_orders.change_status')"
-                                :options="orderStatusOptions" 
-                                :value="order.status" 
+                                :options="orderStatusOptions"
+                                :value="order.status"
                                 @update:value="handleStatusUpdate"
                                 trigger="click"
                             >
@@ -482,32 +551,13 @@ const handleDocumentationSelect = (key) => {
                                 {{ order.status }}
                             </n-tag>
                             <PermissionTooltip permission="service_orders.change_status" placement="right" :size="12" />
-                            <span class="text-xs text-gray-400 border-l pl-2 ml-2 border-gray-300">
-                                Creado {{ formatDate(order.created_at) }}
-                            </span>
                         </div>
+                        <p class="text-xs text-gray-500 mt-1">Creado {{ formatDate(order.created_at) }}</p>
                     </div>
                 </div>
 
-                <div class="flex gap-2">
-                    <PermissionTooltip permission="service_documentation.generate" placement="bottom" :size="13" />
-                    <n-dropdown
-                        v-if="hasPermission('service_documentation.generate') && documentationOptions.length"
-                        :options="documentationOptions"
-                        trigger="click"
-                        placement="bottom-end"
-                        @select="handleDocumentationSelect"
-                    >
-                        <n-button quaternary type="primary">
-                            <template #icon><n-icon><DocumentTextOutline /></n-icon></template>
-                            Generar Documentos
-                            <n-icon size="12" class="ml-1"><ChevronDownOutline /></n-icon>
-                        </n-button>
-                    </n-dropdown>
-
-                    <n-button 
-                        :type="hasNoMaterials ? 'default' : (materialsReported ? 'success' : 'primary')" 
-                        quaternary 
+                <div class="flex flex-wrap items-center gap-2">
+                    <n-button
                         @click="openMaterialReportModal"
                         :class="{'animate-attention': isPulseActive}"
                     >
@@ -518,246 +568,269 @@ const handleDocumentationSelect = (key) => {
                                 <ClipboardOutline v-else />
                             </n-icon>
                         </template>
-                        {{ hasNoMaterials ? 'Sin materiales para conciliar' : (materialsReported ? 'Material Conciliado' : 'Conciliar Material') }}
+                        {{ hasNoMaterials ? 'Sin materiales' : (materialsReported ? 'Material Conciliado' : 'Conciliar Material') }}
                     </n-button>
 
+                    <PermissionTooltip permission="service_documentation.generate" placement="bottom" :size="13" />
+                    <n-dropdown
+                        v-if="hasPermission('service_documentation.generate') && documentationOptions.length"
+                        :options="documentationOptions"
+                        trigger="click"
+                        placement="bottom-end"
+                        @select="handleDocumentationSelect"
+                    >
+                        <n-button type="primary">
+                            <template #icon><n-icon><DocumentTextOutline /></n-icon></template>
+                            Generar Documentos
+                            <n-icon size="12" class="ml-1"><ChevronDownOutline /></n-icon>
+                        </n-button>
+                    </n-dropdown>
+
                     <PermissionTooltip permission="service_orders.edit" placement="bottom" :size="13" />
-                    <n-button 
-                        v-if="hasPermission('service_orders.edit')" 
-                        quaternary type="warning" 
+                    <n-button
+                        v-if="hasPermission('service_orders.edit')"
                         @click="() => router.visit(route('service-orders.edit', order.id))"
                     >
                         <template #icon><n-icon><CreateOutline /></n-icon></template> Editar
                     </n-button>
+
                     <PermissionTooltip permission="service_orders.delete" placement="bottom" :size="13" />
-                    <n-button 
-                        v-if="hasPermission('service_orders.delete') && !['Completado', 'Facturado'].includes(order.status)" 
-                        quaternary type="error" 
+                    <n-button
+                        v-if="hasPermission('service_orders.delete') && !['Completado', 'Facturado'].includes(order.status)"
                         @click="confirmDelete"
                     >
-                        <template #icon><n-icon><TrashOutline /></n-icon></template> Eliminar
+                        <template #icon><n-icon class="text-red-500"><TrashOutline /></n-icon></template>
+                        <span class="text-red-600">Eliminar</span>
                     </n-button>
+
+                    <n-dropdown
+                        v-if="moreOptions.length"
+                        :options="moreOptions"
+                        trigger="click"
+                        placement="bottom-end"
+                        @select="handleMoreSelect"
+                    >
+                        <n-button circle>
+                            <template #icon><n-icon><EllipsisVerticalOutline /></n-icon></template>
+                        </n-button>
+                    </n-dropdown>
                 </div>
             </div>
         </template>
 
-        <div class="py-8 min-h-screen">
+        <div class="pb-8 min-h-screen">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-                
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
-                    <n-card size="small" class="rounded-2xl shadow-sm md:col-span-3">
-                        <n-grid cols="2 md:4" item-responsive responsive="screen">
-                            <n-grid-item>
-                                <div class="p-2">
-                                    <div class="text-gray-400 text-xs uppercase font-bold mb-1">Cliente</div>
-                                    <div class="font-bold text-gray-800 text-base truncate">{{ order.client?.name }}</div>
-                                </div>
-                            </n-grid-item>
-                            <n-grid-item>
-                                <div class="p-2 border-l border-gray-100">
-                                    <div class="text-gray-400 text-xs uppercase font-bold mb-1">Progreso General</div>
-                                    <div class="flex items-center gap-2">
-                                        <n-progress type="circle" :percentage="generalProgress" :size="40" :stroke-width="8" status="success">
-                                            <span class="text-[10px]">{{ generalProgress }}%</span>
-                                        </n-progress>
-                                        <div class="text-xs text-gray-500">
-                                            {{ stats.completed_tasks }} / {{ stats.total_tasks }} Tareas
-                                        </div>
-                                    </div>
-                                </div>
-                            </n-grid-item>
-                            <n-grid-item v-if="can_view_financials && hasPermission('sales.view_sales_amount')">
-                                <div class="p-2 border-l border-gray-100">
-                                    <PermissionTooltip permission="sales.view_sales_amount" placement="right" :size="12" />
-                                    <div class="text-gray-400 text-xs uppercase font-bold mb-1">Total Proyecto</div>
-                                    <n-statistic :value="formattedTotal">
-                                        <template #prefix>$</template>
-                                    </n-statistic>
-                                    <div v-if="formattedDownPayment" class="mt-1 text-xs">
-                                        <span class="text-green-600 font-medium">{{ formattedDownPayment }}</span>
-                                        <span class="text-gray-400"> anticipo</span>
-                                    </div>
-                                </div>
-                            </n-grid-item>
-                            <n-grid-item>
-                                <div class="p-2 border-l border-gray-100">
-                                    <div class="text-gray-400 text-xs uppercase font-bold mb-1">Técnico Líder</div>
-                                    <div v-if="order.technician" class="flex items-center gap-2 mt-1">
-                                        <n-avatar round size="small" :src="order.technician.profile_photo_path" :fallback-src="'https://ui-avatars.com/api/?name='+order.technician.name" />
-                                        <span class="text-sm font-medium">{{ order.technician.name }}</span>
-                                    </div>
-                                    <div v-else class="text-sm text-amber-500 italic">Sin asignar</div>
-                                </div>
-                            </n-grid-item>
-                        </n-grid>
-                    </n-card>
-                    
-                    <n-card size="small" class="rounded-2xl shadow-sm bg-blue-50/30 border-blue-100">
-                        <div class="flex flex-col h-full justify-between">
+
+                <!-- Resumen principal + Ubicación -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 lg:col-span-2 flex flex-col">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
                             <div>
-                                <div class="flex items-center gap-2 text-blue-800 font-semibold mb-2">
-                                    <n-icon><LocationOutline /></n-icon> Ubicación
+                                <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Cliente</div>
+                                <div class="text-base font-bold text-gray-900 uppercase truncate">{{ order.client?.name || 'Sin cliente' }}</div>
+                            </div>
+                            <div>
+                                <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Técnico Líder</div>
+                                <div v-if="order.technician" class="flex items-center gap-2">
+                                    <n-avatar round size="small" :src="order.technician.profile_photo_path" :fallback-src="'https://ui-avatars.com/api/?name='+order.technician.name" />
+                                    <span class="text-sm font-medium text-gray-700">{{ order.technician.name }}</span>
                                 </div>
-                                <p class="text-sm text-gray-600 line-clamp-3 leading-snug">
-                                    {{ formattedAddress }}
-                                </p>
+                                <div v-else class="text-sm text-amber-500 italic">Sin asignar</div>
+                            </div>
+                        </div>
 
-                                <!-- Coordenadas: modo vista -->
-                                <div v-if="!isEditingCoords" class="mt-2">
-                                    <div class="flex items-center justify-between gap-2">
-                                        <span class="text-[10px] text-gray-400 uppercase font-bold">Coordenadas</span>
-                                        <div class="flex items-center gap-1">
-                                            <n-button
-                                                v-if="hasCoordinates"
-                                                size="tiny" text type="default"
-                                                @click="copyCoordinates"
-                                            >
-                                                <template #icon><n-icon><CopyOutline /></n-icon></template>
-                                            </n-button>
-                                            <n-button
-                                                v-if="hasPermission('service_orders.edit')"
-                                                size="tiny" text type="primary"
-                                                @click="startEditCoords"
-                                            >
-                                                <template #icon><n-icon><CreateOutline /></n-icon></template>
-                                                {{ hasCoordinates ? 'Editar' : 'Agregar' }}
-                                            </n-button>
-                                        </div>
+                        <div class="mt-6">
+                            <div class="flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                                <span>Progreso General:</span>
+                                <span class="text-gray-600">{{ generalProgress }}%</span>
+                                <span>({{ completedTasks }} / {{ totalTasks }} Tareas)</span>
+                            </div>
+                            <div class="mt-2 h-2.5 w-full rounded-full bg-gray-100 overflow-hidden">
+                                <div
+                                    class="h-full rounded-full transition-all duration-500"
+                                    :class="generalProgress === 100 ? 'bg-emerald-500' : 'bg-gray-700'"
+                                    :style="{ width: generalProgress + '%' }"
+                                ></div>
+                            </div>
+                            <div class="mt-2 text-xs text-gray-500">
+                                {{ completedTasks }} de {{ totalTasks }} tareas completadas
+                            </div>
+                        </div>
+
+                        <div v-if="showPaymentBlock" class="mt-6 pt-5 border-t border-gray-100">
+                            <div :class="canSeeAmounts ? 'grid grid-cols-2 lg:grid-cols-4 gap-5' : 'flex flex-wrap gap-5'">
+                                <div v-if="canSeeAmounts">
+                                    <div class="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                                        Total Proyecto
+                                        <PermissionTooltip permission="sales.view_sales_amount" placement="top" :size="12" />
                                     </div>
-                                    <div v-if="hasCoordinates" class="text-xs text-gray-500 font-mono mt-0.5 truncate">
-                                        📍 {{ order.installation_lat }}, {{ order.installation_lng }}
-                                    </div>
-                                    <div v-else class="text-xs text-gray-400 italic mt-0.5">
-                                        Sin coordenadas registradas
-                                    </div>
+                                    <div class="text-base font-bold text-gray-900">{{ formattedTotal }}</div>
                                 </div>
 
-                                <!-- Coordenadas: modo edición -->
-                                <div v-else class="mt-2 rounded-lg bg-white border border-blue-200 p-2">
-                                    <div class="text-[10px] text-gray-400 uppercase font-bold mb-1">Coordenadas (Google Maps)</div>
-                                    <div class="flex items-center gap-2">
-                                        <n-input-number
-                                            v-model:value="coordsForm.lat"
-                                            :min="-90" :max="90" :precision="6" :show-button="false"
-                                            size="small" placeholder="Latitud" class="w-full"
-                                        />
-                                        <n-input-number
-                                            v-model:value="coordsForm.lng"
-                                            :min="-180" :max="180" :precision="6" :show-button="false"
-                                            size="small" placeholder="Longitud" class="w-full"
-                                        />
+                                <div v-if="canSeeAmounts && formattedDownPayment">
+                                    <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                                        Anticipo<span v-if="downPaymentPercentage !== null"> ({{ downPaymentPercentage }}%)</span>
                                     </div>
-                                    <div class="flex justify-end gap-2 mt-2">
-                                        <n-button size="tiny" @click="cancelEditCoords">Cancelar</n-button>
-                                        <n-button size="tiny" type="primary" :loading="isSavingCoords" @click="saveCoords">
-                                            <template #icon><n-icon><SaveOutline /></n-icon></template>
-                                            Guardar
+                                    <div class="text-base font-bold text-emerald-600">{{ formattedDownPayment }}</div>
+                                </div>
+
+                                <div v-if="canSeeAmounts && remainingAmount">
+                                    <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Saldo Pendiente</div>
+                                    <div class="text-base font-bold text-amber-500">{{ remainingAmount }}</div>
+                                </div>
+
+                                <div>
+                                    <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Plan de Pago</div>
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="text-base font-bold text-gray-900">{{ paymentMethodLabel }}</span>
+                                        <Link
+                                            v-if="order?.client?.id"
+                                            :href="route('clients.show', { id: order.client.id, tab: 'services' })"
+                                            class="text-xs font-medium text-blue-600 hover:underline"
+                                        >
+                                            Ver detalles ↗
+                                        </Link>
+                                    </div>
+                                    <div v-if="!isEditingPrice" class="mt-1.5 text-[11px] text-gray-500 flex items-center gap-1 flex-wrap">
+                                        <span>Precio Mantenimiento: <span class="font-semibold text-gray-700">{{ formattedPricePerModule || '—' }}</span></span>
+                                        <n-button size="tiny" text type="primary" @click="startEditPrice">
+                                            <template #icon><n-icon :size="12"><CreateOutline /></n-icon></template>
                                         </n-button>
                                     </div>
-                                    <p class="text-[10px] text-gray-400 leading-tight mt-2">
-                                        Copia cada valor desde Google Maps (clic derecho sobre el punto → coordenadas).
-                                        Deja ambos campos vacíos para quitarlas.
-                                    </p>
+                                    <div v-else class="mt-1.5 flex items-center gap-1 flex-wrap">
+                                        <n-input-number
+                                            v-model:value="editingPrice"
+                                            :min="0"
+                                            :precision="2"
+                                            size="small"
+                                            placeholder="0.00"
+                                            class="w-28"
+                                        >
+                                            <template #prefix>$</template>
+                                        </n-input-number>
+                                        <n-button size="tiny" type="primary" @click="savePrice" :loading="isSavingPrice">
+                                            <template #icon><n-icon><SaveOutline /></n-icon></template>
+                                        </n-button>
+                                        <n-button size="tiny" @click="cancelEditPrice">Cancelar</n-button>
+                                    </div>
                                 </div>
                             </div>
-                            <a v-if="googleMapsUrl" :href="googleMapsUrl" target="_blank" class="mt-3 text-xs font-bold text-blue-600 hover:underline flex items-center gap-1">
-                                Cómo llegar <n-icon size="10" class="-rotate-45"><ArrowBackOutline/></n-icon>
-                            </a>
-                            <div v-else class="mt-3 text-xs text-gray-400 italic">
-                                Sin ubicación precisa
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col">
+                        <div class="flex items-center gap-2 text-gray-900 font-semibold mb-3">
+                            <n-icon size="20" class="text-gray-500"><LocationOutline /></n-icon>
+                            <span>Ubicación</span>
+                        </div>
+                        <p class="text-sm text-gray-700 leading-snug">
+                            {{ formattedAddress }}
+                        </p>
+
+                        <div class="mt-3">
+                            <div class="text-[11px] text-gray-500 mb-1">Coordenadas:</div>
+
+                            <!-- Coordenadas: modo vista -->
+                            <div v-if="!isEditingCoords">
+                                <div v-if="hasCoordinates" class="flex items-center gap-1 flex-wrap text-sm text-gray-700">
+                                    <n-icon size="15" class="text-rose-500"><LocationOutline /></n-icon>
+                                    <span class="font-medium tracking-tight">{{ order.installation_lat }}, {{ order.installation_lng }}</span>
+                                    <n-button size="tiny" quaternary circle @click="copyCoordinates" title="Copiar coordenadas">
+                                        <template #icon><n-icon :size="14"><CopyOutline /></n-icon></template>
+                                    </n-button>
+                                    <n-button
+                                        v-if="hasPermission('service_orders.edit')"
+                                        size="tiny" quaternary circle
+                                        title="Editar coordenadas"
+                                        @click="startEditCoords"
+                                    >
+                                        <template #icon><n-icon :size="14"><CreateOutline /></n-icon></template>
+                                    </n-button>
+                                </div>
+                                <div v-else class="flex items-center gap-2 text-sm text-gray-400 italic">
+                                    <span>Sin coordenadas registradas</span>
+                                    <n-button
+                                        v-if="hasPermission('service_orders.edit')"
+                                        size="tiny" secondary type="primary"
+                                        @click="startEditCoords"
+                                    >
+                                        Agregar
+                                    </n-button>
+                                </div>
+                            </div>
+
+                            <!-- Coordenadas: modo edición -->
+                            <div v-else class="rounded-lg bg-white border border-gray-200 p-2">
+                                <div class="flex items-center gap-2">
+                                    <n-input-number
+                                        v-model:value="coordsForm.lat"
+                                        :min="-90" :max="90" :precision="6" :show-button="false"
+                                        size="small" placeholder="Latitud" class="w-full"
+                                    />
+                                    <n-input-number
+                                        v-model:value="coordsForm.lng"
+                                        :min="-180" :max="180" :precision="6" :show-button="false"
+                                        size="small" placeholder="Longitud" class="w-full"
+                                    />
+                                </div>
+                                <div class="flex justify-end gap-2 mt-2">
+                                    <n-button size="tiny" @click="cancelEditCoords">Cancelar</n-button>
+                                    <n-button size="tiny" type="primary" :loading="isSavingCoords" @click="saveCoords">
+                                        <template #icon><n-icon><SaveOutline /></n-icon></template>
+                                        Guardar
+                                    </n-button>
+                                </div>
+                                <p class="text-[10px] text-gray-400 leading-tight mt-2">
+                                    Copia cada valor desde Google Maps (clic derecho sobre el punto → coordenadas).
+                                    Deja ambos campos vacíos para quitarlas.
+                                </p>
                             </div>
                         </div>
-                    </n-card>
+
+                        <div class="mt-3 rounded-xl overflow-hidden border border-gray-100 bg-gray-50">
+                            <iframe
+                                v-if="mapsEmbedUrl"
+                                :src="mapsEmbedUrl"
+                                class="w-full h-36 border-0 block"
+                                loading="lazy"
+                                referrerpolicy="no-referrer-when-downgrade"
+                                title="Ubicación de la instalación"
+                            ></iframe>
+                            <div v-else class="h-36 flex flex-col items-center justify-center text-xs text-gray-400 gap-1">
+                                <n-icon size="24"><LocationOutline /></n-icon>
+                                <span>Sin mapa disponible</span>
+                            </div>
+                        </div>
+
+                        <div class="mt-auto pt-3 flex items-center justify-between gap-2 text-xs">
+                            <a v-if="mapsSearchUrl" :href="mapsSearchUrl" target="_blank" rel="noopener" class="font-medium text-blue-600 hover:underline">
+                                Ver en Google Maps ↗
+                            </a>
+                            <a v-if="googleMapsUrl" :href="googleMapsUrl" target="_blank" rel="noopener" class="font-medium text-blue-600 hover:underline ml-auto">
+                                Cómo llegar ↗
+                            </a>
+                            <span v-if="!mapsSearchUrl && !googleMapsUrl" class="text-gray-400 italic">Sin ubicación precisa</span>
+                        </div>
+                    </div>
                 </div>
 
-                <!-- Segunda fila: Pago y Acondicionamiento -->
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <n-card v-if="(order.payment_method || order.down_payment || order.price_per_module) && hasPermission('sales.view_sales_amount')" size="small" class="rounded-2xl shadow-sm bg-emerald-50/30 border-emerald-100">
-                        <!-- Se actualizó el div superior con 'justify-between' para separar el título y el botón -->
-                        <div class="flex items-center justify-between mb-3">
-                            <div class="flex items-center gap-2 text-emerald-800 font-semibold">
-                                <n-icon :component="CashOutline" /> Plan de Pago
-                                <PermissionTooltip permission="sales.view_sales_amount" placement="top" :size="12" />
-                            </div>
-                            
-                            <!-- Nuevo botón de navegación -->
-                            <n-button 
-                                v-if="order?.client?.id"
-                                size="small" 
-                                type="primary" 
-                                secondary
-                                @click="$inertia.visit(route('clients.show', { id: order.client.id }))"
-                            >
-                                Ver Detalles
-                            </n-button>
-                        </div>
-
-                        <n-grid cols="2" y-gap="8">
-                            <n-grid-item>
-                                <div class="text-xs text-gray-400 uppercase font-bold">Método</div>
-                                <n-tag type="info" size="small" round :bordered="false">{{ paymentMethodLabel }}</n-tag>
-                            </n-grid-item>
-                            
-                            <n-grid-item v-if="formattedDownPayment">
-                                <div class="text-xs text-gray-400 uppercase font-bold">Anticipo</div>
-                                <div class="text-sm font-bold text-green-700">{{ formattedDownPayment }}</div>
-                            </n-grid-item>
-                            
-                            <n-grid-item v-if="remainingAmount">
-                                <div class="text-xs text-gray-400 uppercase font-bold">Saldo Pendiente</div>
-                                <div class="text-sm font-bold text-amber-600">{{ remainingAmount }}</div>
-                            </n-grid-item>
-
-                            <n-grid-item>
-                                <div class="text-xs text-gray-400 uppercase font-bold">Precio Mantenimiento / Módulo</div>
-                                <div v-if="!isEditingPrice" class="flex items-center gap-2">
-                                    <span class="text-sm font-bold text-gray-700">
-                                        {{ formattedPricePerModule || '—' }}
-                                    </span>
-                                    <n-button size="tiny" text type="primary" @click="startEditPrice">
-                                        <template #icon><n-icon><CreateOutline /></n-icon></template>
-                                    </n-button>
-                                </div>
-                                <div v-else class="flex items-center gap-2">
-                                    <n-input-number
-                                        v-model:value="editingPrice"
-                                        :min="0"
-                                        :precision="2"
-                                        size="small"
-                                        placeholder="0.00"
-                                        class="w-32"
-                                    >
-                                        <template #prefix>$</template>
-                                    </n-input-number>
-                                    <n-button size="tiny" type="primary" @click="savePrice" :loading="isSavingPrice">
-                                        <template #icon><n-icon><SaveOutline /></n-icon></template>
-                                    </n-button>
-                                    <n-button size="tiny" @click="cancelEditPrice">Cancelar</n-button>
-                                </div>
-                            </n-grid-item>
-                        </n-grid>
-                    </n-card>
-
-                    <n-card v-if="order.requires_pre_installation" size="small" class="rounded-2xl shadow-sm bg-orange-50/30 border-orange-100">
-                        <div class="flex items-center gap-2 text-orange-800 font-semibold mb-3">
-                            <n-icon :component="HomeOutline" /> Acondicionamiento Previo
-                        </div>
-                        <n-grid cols="2" y-gap="8">
-                            <n-grid-item>
-                                <div class="text-xs text-gray-400 uppercase font-bold">Coordinado por</div>
-                                <n-tag type="warning" size="small" round :bordered="false">
-                                    {{ order.pre_installation_assigned_to || 'Sin asignar' }}
-                                </n-tag>
-                            </n-grid-item>
-                            <n-grid-item v-if="order.conditionings?.length">
-                                <div class="text-xs text-gray-400 uppercase font-bold">Tareas</div>
-                                <div class="text-sm font-bold text-gray-700">{{ order.conditionings.length }} registradas</div>
-                            </n-grid-item>
-                        </n-grid>
-                        <p v-if="order.pre_installation_details" class="text-xs text-gray-500 mt-3 line-clamp-2">
-                            {{ order.pre_installation_details }}
-                        </p>
-                    </n-card>
+                <!-- Acondicionamiento previo (compacto) -->
+                <div v-if="order.requires_pre_installation" class="rounded-2xl border border-orange-100 bg-orange-50/40 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+                    <div class="flex items-center gap-2 text-orange-800 font-semibold text-sm">
+                        <n-icon :component="HomeOutline" /> Acondicionamiento Previo
+                    </div>
+                    <div class="text-xs text-gray-600">
+                        <span class="font-semibold text-gray-500">Coordinado por:</span>
+                        <n-tag type="warning" size="small" round :bordered="false" class="ml-1">
+                            {{ order.pre_installation_assigned_to || 'Sin asignar' }}
+                        </n-tag>
+                    </div>
+                    <div v-if="order.conditionings?.length" class="text-xs text-gray-600">
+                        <span class="font-semibold text-gray-500">Tareas:</span> {{ order.conditionings.length }} registradas
+                    </div>
+                    <p v-if="order.pre_installation_details" class="text-xs text-gray-500 w-full line-clamp-1">
+                        {{ order.pre_installation_details }}
+                    </p>
                 </div>
 
                 <div class="bg-white rounded-3xl shadow-lg border border-gray-100 overflow-hidden min-h-[500px]">
@@ -786,6 +859,23 @@ const handleDocumentationSelect = (key) => {
 
                         <n-tab-pane name="details" tab="Detalles Operativos">
                             <OrderDetailsTab :order="order" />
+                        </n-tab-pane>
+
+                        <n-tab-pane name="monitoring">
+                            <template #tab>
+                                <div class="flex items-center gap-1.5">
+                                    <n-icon size="18"><PulseOutline /></n-icon>
+                                    <span>Monitoreo</span>
+                                    <n-badge
+                                        v-if="monitoringSiteCount > 0"
+                                        :value="monitoringSiteCount"
+                                        type="success"
+                                        :max="99"
+                                        class="scale-90"
+                                    />
+                                </div>
+                            </template>
+                            <OrderMonitoringTab :order="order" />
                         </n-tab-pane>
 
                         <!-- NUEVO: Agregamos el listener @upload-success para forzar el rebote -->

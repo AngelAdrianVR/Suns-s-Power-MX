@@ -33,6 +33,7 @@ use App\Http\Controllers\ServiceDocumentationController;
 use App\Http\Controllers\ProcessFlowController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AttendanceLocationController;
+use App\Http\Controllers\AppUpdateController;
 
 // Ruta Raíz: Muestra el estado de carga (animación)
 Route::get('/', function () {
@@ -87,6 +88,29 @@ Route::middleware('auth')->prefix('recursos-humanos')->group(function () {
 
     Route::get('/asistencias/{attendance}/evidencia/{type}', [AttendanceController::class, 'evidence'])
         ->name('attendance.evidence');
+});
+
+// ---------------------------- ACTUALIZACIONES DEL SISTEMA --------------------------------
+Route::middleware('auth')->prefix('actualizaciones')->group(function () {
+    Route::get('/', [AppUpdateController::class, 'index'])
+        ->middleware('permission:updates.index')
+        ->name('updates.index');
+
+    Route::post('/', [AppUpdateController::class, 'store'])
+        ->middleware('permission:updates.create')
+        ->name('updates.store');
+
+    Route::post('/{appUpdate}', [AppUpdateController::class, 'update'])
+        ->middleware('permission:updates.edit')
+        ->name('updates.update');
+
+    Route::delete('/{appUpdate}', [AppUpdateController::class, 'destroy'])
+        ->middleware('permission:updates.delete')
+        ->name('updates.destroy');
+
+    Route::post('/{appUpdate}/visto', [AppUpdateController::class, 'markAsViewed'])
+        ->middleware('permission:updates.index')
+        ->name('updates.mark-viewed');
 });
 
 // ---------------------------- CONFIGURACIONES GENERALES --------------------------------
@@ -200,6 +224,14 @@ Route::patch('/api/service-orders/{serviceOrder}/payment-method', [ServiceOrderC
 // Actualizar precio de mantenimiento por módulo
 Route::patch('/api/service-orders/{serviceOrder}/maintenance-price', [ServiceOrderController::class, 'updateMaintenancePrice'])
     ->name('api.service-orders.update-maintenance-price')
+    ->middleware('auth');
+// Actualizar notas operativas de la orden
+Route::patch('/api/service-orders/{serviceOrder}/notes', [ServiceOrderController::class, 'updateNotes'])
+    ->name('api.service-orders.update-notes')
+    ->middleware('auth');
+// Actualizar cantidades de equipos instalados (microinversores y paneles)
+Route::patch('/api/service-orders/{serviceOrder}/equipment', [ServiceOrderController::class, 'updateEquipment'])
+    ->name('api.service-orders.update-equipment')
     ->middleware('auth');
 // Actualizar coordenadas (latitud/longitud) de la instalación
 Route::patch('/api/service-orders/{serviceOrder}/coordinates', [ServiceOrderController::class, 'updateCoordinates'])
