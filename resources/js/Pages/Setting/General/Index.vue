@@ -52,24 +52,7 @@ watch(
 
 const saving = ref(false);
 
-const HIDDEN_ITEM_KEYS = ['attendance.breaks_enabled'];
-const SECRET_REVEAL_CLICKS = 5;
-
-const sectionIconClicks = reactive({});
-const revealedSections = reactive({});
-
-const sectionItems = (section) => {
-    if (revealedSections[section.key]) return section.items || [];
-    return (section.items || []).filter((item) => !HIDDEN_ITEM_KEYS.includes(item.key));
-};
-
-const handleSectionIconClick = (sectionKey) => {
-    sectionIconClicks[sectionKey] = (sectionIconClicks[sectionKey] || 0) + 1;
-
-    if (sectionIconClicks[sectionKey] >= SECRET_REVEAL_CLICKS) {
-        revealedSections[sectionKey] = true;
-    }
-};
+const sectionItems = (section) => section.items || [];
 
 const save = () => {
     if (!scheduleForm.start || !scheduleForm.end) {
@@ -142,14 +125,9 @@ const save = () => {
                 class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden"
             >
                 <div class="flex items-center gap-3 px-5 py-4 border-b border-gray-100 bg-gray-50/60">
-                    <button
-                        type="button"
-                        class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center cursor-default select-none focus:outline-none"
-                        aria-label="Icono de sección"
-                        @click="handleSectionIconClick(section.key)"
-                    >
+                    <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
                         <n-icon :component="BusinessOutline" size="20" />
-                    </button>
+                    </div>
                     <div>
                         <h2 class="text-sm font-bold text-gray-800">{{ section.title }}</h2>
                         <p class="text-xs text-gray-500">{{ section.description }}</p>

@@ -275,6 +275,28 @@ class RoleSeeder extends Seeder
                 'description' => 'Seleccionar ubicación manual al registrar asistencias',
                 'module' => 'Recursos Humanos'
             ],
+
+            // --- Módulo: Actualizaciones ---
+            [
+                'name' => 'updates.index',
+                'description' => 'Ver sección de actualizaciones del sistema',
+                'module' => 'Actualizaciones'
+            ],
+            [
+                'name' => 'updates.create',
+                'description' => 'Publicar nuevas actualizaciones del sistema',
+                'module' => 'Actualizaciones'
+            ],
+            [
+                'name' => 'updates.edit',
+                'description' => 'Editar actualizaciones del sistema',
+                'module' => 'Actualizaciones'
+            ],
+            [
+                'name' => 'updates.delete',
+                'description' => 'Eliminar actualizaciones del sistema',
+                'module' => 'Actualizaciones'
+            ],
         ];
 
         // 3. Insertar Permisos en Base de Datos
