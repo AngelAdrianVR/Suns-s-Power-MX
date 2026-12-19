@@ -1648,6 +1648,81 @@ class ServiceOrderController extends Controller
     }
 
     /**
+     * API: Actualiza (o limpia) las notas operativas de la orden.
+     * PATCH /api/service-orders/{serviceOrder}/notes
+     */
+    public function updateNotes(Request $request, ServiceOrder $serviceOrder)
+    {
+        $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
+        if ($serviceOrder->branch_id !== $branchId) {
+            return response()->json(['error' => 'No autorizado'], 403);
+        }
+
+        $validated = $request->validate([
+            'notes' => 'nullable|string|max:5000',
+        ]);
+
+        $serviceOrder->update([
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'notes' => $serviceOrder->notes,
+            'message' => 'Notas operativas actualizadas correctamente.',
+        ]);
+    }
+
+    /**
+     * API: Actualiza las cantidades de equipos instalados (microinversores y paneles).
+     * PATCH /api/service-orders/{serviceOrder}/equipment
+     */
+    public function updateEquipment(Request $request, ServiceOrder $serviceOrder)
+    {
+        $user = $request->user();
+        if (!($user?->can('service_orders.create') || $user?->can('service_orders.edit'))) {
+            return response()->json(['error' => 'No autorizado'], 403);
+        }
+
+        $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
+        if ($serviceOrder->branch_id !== $branchId) {
+            return response()->json(['error' => 'No autorizado'], 403);
+        }
+
+        $validated = $request->validate([
+            'number_of_units' => 'required|integer|min:0',
+            'panel_count' => 'required|integer|min:0',
+        ]);
+
+        $units = (int) $validated['number_of_units'];
+        $unitCapacity = (float) ($serviceOrder->unit_capacity ?? 0);
+        $totalCapacity = ($units > 0 && $unitCapacity > 0) ? round(($units * $unitCapacity) / 1000, 2) : 0;
+
+        // Conserva las series existentes solo para las unidades que siguen instaladas
+        $currentSerials = is_array($serviceOrder->panel_serials) ? $serviceOrder->panel_serials : [];
+        $serials = [];
+        for ($i = 0; $i < $units; $i++) {
+            $serials[] = trim((string) ($currentSerials[$i] ?? ''));
+        }
+
+        $serviceOrder->update([
+            'number_of_units' => $units,
+            'panel_count' => (int) $validated['panel_count'],
+            'total_capacity' => $totalCapacity,
+            'panel_serials' => $serials,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'number_of_units' => $serviceOrder->number_of_units,
+            'panel_count' => $serviceOrder->panel_count,
+            'total_capacity' => (float) $serviceOrder->total_capacity,
+            'panel_serials' => $serviceOrder->panel_serials,
+            'message' => 'Cantidades de equipos actualizadas correctamente.',
+        ]);
+    }
+
+    /**
      * API: Actualiza (o limpia) las coordenadas de la instalación.
      * PATCH /api/service-orders/{serviceOrder}/coordinates
      */
