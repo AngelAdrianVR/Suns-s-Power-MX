@@ -116,31 +116,25 @@
         </table>
     </div>
 
-    {{-- PÁGINAS 2-4: INE DE APODERADO Y TESTIGOS --}}
-    @foreach (['apoderado', 'testigo1', 'testigo2'] as $roleIndex => $role)
-        @if (!empty($ine_pages[$role]))
-            <div class="ine-page{{ $roleIndex === 2 ? ' last' : '' }}">
-                {{-- <div class="ine-caption">
-                    INE — {{ ['apoderado' => 'Apoderado', 'testigo1' => 'Testigo 1', 'testigo2' => 'Testigo 2'][$role] }}:
-                    <strong>{{ $ine_pages[$role]['person'] }}</strong>
-                </div> --}}
-                @if ($ine_pages[$role]['is_image'])
-                    <img class="ine-image" src="{{ $ine_pages[$role]['src'] }}"
-                         style="width: {{ $ine_pages[$role]['w'] }}mm; {{ $ine_pages[$role]['h'] !== null ? 'height: '.$ine_pages[$role]['h'].'mm;' : '' }}" />
-                @elseif (!empty($ine_pages[$role]['needs_gd']))
-                    <div class="ine-fallback">
-                        La INE ({{ $ine_pages[$role]['file_name'] }}) está en formato PNG/WEBP y el servidor no tiene habilitada
-                        la extensión GD de PHP para incrustarla. Vuelve a vincular la carta desde el navegador (la convierte
-                        a JPG automáticamente) o súbela en formato JPG.
-                    </div>
-                @else
-                    <div class="ine-fallback">
-                        La INE seleccionada ({{ $ine_pages[$role]['file_name'] }}) no pudo incluirse como imagen en este PDF.
-                        Vuelve a vincular la carta desde el navegador o adjúntala por separado en Evidencias y Documentos.
-                    </div>
-                @endif
-            </div>
-        @endif
+    {{-- PÁGINAS 2-4: INE DE APODERADO Y TESTIGOS (UNA PÁGINA POR IMAGEN O PÁGINA DE PDF) --}}
+    @foreach ($ine_pages as $page)
+        <div class="ine-page{{ $loop->last ? ' last' : '' }}">
+            @if ($page['is_image'])
+                <img class="ine-image" src="{{ $page['src'] }}"
+                     style="width: {{ $page['w'] }}mm; {{ $page['h'] !== null ? 'height: '.$page['h'].'mm;' : '' }}" />
+            @elseif (!empty($page['needs_gd']))
+                <div class="ine-fallback">
+                    La INE ({{ $page['file_name'] }}) está en formato PNG/WEBP y el servidor no tiene habilitada
+                    la extensión GD de PHP para incrustarla. Vuelve a vincular la carta desde el navegador (la convierte
+                    a JPG automáticamente) o súbela en formato JPG.
+                </div>
+            @else
+                <div class="ine-fallback">
+                    La INE seleccionada ({{ $page['file_name'] }}) no pudo incluirse como imagen en este PDF.
+                    Vuelve a vincular la carta desde el navegador o adjúntala por separado en Evidencias y Documentos.
+                </div>
+            @endif
+        </div>
     @endforeach
 
 </body>

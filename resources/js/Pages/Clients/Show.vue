@@ -4,6 +4,7 @@ import { usePermissions } from '@/Composables/usePermissions';
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import PaymentModal from '@/Components/MyComponents/PaymentModal.vue';
+import PaymentReceptionModal from '@/Components/MyComponents/PaymentReceptionModal.vue';
 import axios from 'axios';
 
 // Importación de Componentes Hijos
@@ -13,13 +14,13 @@ import ClientDocumentsTab from './Components/ClientDocumentsTab.vue';
 import ClientTicketsTab from './Components/ClientTicketsTab.vue';
 
 import { 
-    NButton, NIcon, NTabs, NTabPane, NAvatar, NBadge, NAlert, NTooltip, NInputNumber, createDiscreteApi
+    NButton, NIcon, NTabs, NTabPane, NAlert, NTooltip, NInputNumber, createDiscreteApi
 } from 'naive-ui';
 import { 
-    ArrowBackOutline, PersonOutline, MailOutline, CallOutline, LocationOutline, 
+    ChevronBackOutline, AddOutline, PersonOutline, MailOutline, CallOutline, LocationOutline, 
     ConstructOutline, PeopleOutline, DocumentTextOutline,
-    CreateOutline, MapOutline, ReceiptOutline, CheckmarkCircleOutline, AlertCircleOutline,
-    TicketOutline, InformationCircleOutline, SaveOutline, CopyOutline
+    CreateOutline, MapOutline, AlertCircleOutline,
+    TicketOutline, SaveOutline, CopyOutline, CashOutline
 } from '@vicons/ionicons5';
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
 
@@ -59,6 +60,15 @@ const paymentModalTitle = ref('Registrar Abono');
 const preselectedInstallmentId = ref(null);
 const isLiquidating = ref(false);
 
+// --- REGISTRO DE PAGO EN EFECTIVO (RECEPCIÓN CON FIRMA) ---
+const showPaymentReceptionModal = ref(false);
+const preselectedReceptionOrderId = ref(null);
+
+const openPaymentReception = (orderId = null) => {
+    preselectedReceptionOrderId.value = orderId ? Number(orderId) : null;
+    showPaymentReceptionModal.value = true;
+};
+
 const openPaymentModal = (orderId = null, amount = null, lock = false, installmentNum = null, title = 'Registrar Abono', installmentId = null, liquidate = false) => {
     preselectedOrderId.value = orderId;
     preselectedAmount.value = amount;
@@ -79,6 +89,22 @@ const handleRefresh = () => {
 
 // --- UTILIDADES ---
 const formatCurrency = (amount) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(amount);
+
+const clientInitials = computed(() => {
+    const words = String(props.client.name || '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return '?';
+    const letters = [words[0][0], words[1]?.[0]].filter(Boolean).join('');
+    return letters.toUpperCase() || '?';
+});
+
+const paidPercentage = computed(() => {
+    const debt = Number(props.stats.total_debt || 0);
+    const paid = Number(props.stats.total_paid || 0);
+    if (debt <= 0) return paid > 0 ? 100 : 0;
+    return Math.min(100, Math.max(0, Math.round((paid / debt) * 100)));
+});
+
+const pendingPercentage = computed(() => Math.max(0, 100 - paidPercentage.value));
 
 const primaryContact = computed(() => {
     if (!props.client.contacts || props.client.contacts.length === 0) return null;
@@ -182,25 +208,29 @@ const copyCoordinates = async () => {
         <div class="py-4 md:py-8 min-h-screen">
             <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
                 
-                <div class="mb-4 flex justify-between items-center">
+                <div class="mb-4 flex justify-between items-center gap-2">
                     <Link :href="route('clients.index')">
-                        <n-button text class="hover:text-gray-900 text-gray-500 transition-colors" size="small">
-                            <template #icon><n-icon><ArrowBackOutline /></n-icon></template>
-                            <span class="hidden xs:inline">Volver</span>
-                        </n-button>
+                        <button type="button" aria-label="Volver"
+                            class="w-9 h-9 rounded-xl border border-gray-200 bg-white flex items-center justify-center text-gray-500 hover:text-gray-800 hover:border-gray-300 transition-colors">
+                            <n-icon size="18"><ChevronBackOutline /></n-icon>
+                        </button>
                     </Link>
                     
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2 flex-wrap justify-end">
+                        <!-- <n-button type="primary" round size="small" @click="openPaymentReception()">
+                            <template #icon><n-icon><CashOutline /></n-icon></template> Registrar pago
+                        </n-button> -->
+
                         <PermissionTooltip permission="clients.index" placement="bottom" :size="13" />
                         <a v-if="hasPermission('clients.index')" :href="route('clients.statement.view', client.id)" target="_blank" rel="noopener">
-                            <n-button secondary round type="info" size="small">
+                            <n-button secondary type="info" size="small">
                                 <template #icon><n-icon><DocumentTextOutline /></n-icon></template> Estado de cuenta
                             </n-button>
                         </a>
 
                         <PermissionTooltip permission="clients.edit" placement="bottom" :size="13" />
                         <Link v-if="hasPermission('clients.edit')" :href="route('clients.edit', client.id)">
-                            <n-button secondary round type="warning" size="small">
+                            <n-button secondary type="warning" size="small">
                                 <template #icon><n-icon><CreateOutline /></n-icon></template> Editar
                             </n-button>
                         </Link>
@@ -208,60 +238,53 @@ const copyCoordinates = async () => {
                 </div>
 
                 <!-- CABECERA PRINCIPAL -->
-                <div class="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 shadow-sm border border-gray-100 mb-6 relative overflow-hidden">
-                    <div class="absolute top-0 right-0 w-64 h-64 bg-indigo-50 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 opacity-60 pointer-events-none"></div>
-
-                    <div class="flex flex-col lg:flex-row justify-between gap-6 relative z-10">
-                        <div class="flex items-start gap-3 sm:gap-5 max-w-4xl">
-                            <n-avatar :size="60" class="bg-indigo-100 text-indigo-600 shadow-inner flex-shrink-0 sm:w-20 sm:h-20" :style="{ width: 'var(--avatar-size)', height: 'var(--avatar-size)' }">
-                                <n-icon :size="30" class="sm:text-[40px]"><PersonOutline /></n-icon>
-                            </n-avatar>
+                <div class="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-gray-100 mb-5">
+                    <div class="flex flex-col lg:flex-row justify-between gap-5 lg:gap-8">
+                        <div class="flex items-start gap-3 sm:gap-5 flex-1 min-w-0">
+                            <div class="flex-shrink-0 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 text-white flex items-center justify-center text-xl sm:text-2xl font-black shadow-sm tracking-wide">
+                                {{ clientInitials }}
+                            </div>
                             
                             <div class="flex-1 min-w-0">
-                                <h1 class="text-xl sm:text-3xl font-black text-gray-800 tracking-tight leading-tight mb-2 break-words">
+                                <h1 class="text-xl sm:text-2xl font-black text-gray-900 tracking-tight leading-tight mb-1.5 break-words">
                                     {{ client.name }}
                                 </h1>
                                 
-                                <div class="flex flex-col gap-2 text-xs sm:text-sm text-gray-600">
-                                    <div class="flex flex-wrap gap-x-4 gap-y-1 items-center">
+                                <div class="flex flex-col gap-1.5 text-xs sm:text-sm text-gray-600">
+                                    <div class="flex flex-wrap gap-x-3 gap-y-1 items-center">
+                                        <div v-if="client.tax_id" class="inline-flex items-center bg-gray-100 px-2 py-0.5 rounded-md text-gray-600 text-[10px] font-semibold tracking-wide uppercase">
+                                            RFC: {{ client.tax_id }}
+                                        </div>
                                         <div v-if="client.contact_person" class="font-medium flex items-center gap-1.5">
                                             <n-icon class="text-gray-400"><PersonOutline/></n-icon> {{ client.contact_person }}
                                         </div>
-                                        <div v-if="client.tax_id" class="flex items-center gap-1.5 uppercase bg-gray-100 px-2 py-0.5 rounded text-gray-500 text-[10px] font-bold tracking-wide">
-                                            <n-icon><ReceiptOutline /></n-icon> {{ client.tax_id }}
-                                        </div>
                                     </div>
 
-                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 mt-1" v-if="primaryContact">
-                                        <div v-if="primaryContact.email" class="flex flex-col">
-                                            <span class="flex items-center gap-1.5 hover:text-indigo-600 transition-colors">
-                                                <n-icon class="text-indigo-400"><MailOutline /></n-icon> {{ primaryContact.email }}
-                                            </span>
-                                        </div>
-                                        <div v-if="primaryContact.phone" class="flex flex-col">
-                                            <span class="flex items-center gap-1.5 hover:text-green-600 transition-colors">
-                                                <n-icon class="text-green-500"><CallOutline /></n-icon> {{ primaryContact.phone }}
-                                            </span>
-                                        </div>
+                                    <div class="flex flex-wrap items-center gap-x-5 gap-y-1 mt-0.5" v-if="primaryContact">
+                                        <span v-if="primaryContact.email" class="flex items-center gap-1.5 hover:text-indigo-600 transition-colors min-w-0">
+                                            <n-icon class="text-gray-400 flex-shrink-0"><MailOutline /></n-icon>
+                                            <span class="truncate">{{ primaryContact.email }}</span>
+                                        </span>
+                                        <span v-if="primaryContact.phone" class="flex items-center gap-1.5 hover:text-green-600 transition-colors">
+                                            <n-icon class="text-gray-400 flex-shrink-0"><CallOutline /></n-icon> {{ primaryContact.phone }}
+                                        </span>
                                     </div>
                                     <div v-else class="text-gray-400 italic mt-1">Sin medios de contacto registrados</div>
 
-                                    <div v-if="formattedAddress" class="mt-2 flex flex-col sm:flex-row sm:items-center gap-2">
-                                        <div class="flex items-start gap-1.5 text-gray-500">
-                                            <n-icon class="mt-0.5 text-red-500 flex-shrink-0"><LocationOutline /></n-icon> 
-                                            <span class="leading-snug">{{ formattedAddress }}</span>
-                                        </div>
+                                    <div v-if="formattedAddress" class="flex items-start gap-1.5 text-gray-600">
+                                        <n-icon class="mt-0.5 text-red-500 flex-shrink-0"><LocationOutline /></n-icon> 
+                                        <span class="leading-snug">{{ formattedAddress }}</span>
                                     </div>
 
                                     <!-- Coordenadas (latitud / longitud) -->
-                                    <div class="mt-2">
+                                    <div class="mt-0.5">
                                         <!-- Modo vista -->
                                         <div v-if="!isEditingCoords" class="flex flex-wrap items-center gap-2">
-                                            <span class="text-[10px] text-gray-400 uppercase font-bold">Coordenadas</span>
-                                            <span v-if="hasCoordinates" class="font-mono text-xs text-gray-500 truncate max-w-[220px]">
-                                                📍 {{ coordinatesLabel }}
+                                            <span class="text-xs text-gray-500">Coordenadas:</span>
+                                            <span v-if="hasCoordinates" class="font-mono text-xs text-gray-600 truncate max-w-[220px]">
+                                                {{ coordinatesLabel }}
                                             </span>
-                                            <span v-else class="text-xs text-gray-400 italic">Sin coordenadas registradas</span>
+                                            <span v-else class="text-xs text-gray-400">Sin registrar</span>
 
                                             <n-button v-if="hasCoordinates" size="tiny" text @click="copyCoordinates">
                                                 <template #icon><n-icon><CopyOutline /></n-icon></template>
@@ -269,16 +292,16 @@ const copyCoordinates = async () => {
 
                                             <n-button
                                                 v-if="hasPermission('clients.edit')"
-                                                size="tiny" text type="primary"
+                                                size="tiny" secondary type="info"
                                                 @click="startEditCoords"
                                             >
-                                                <template #icon><n-icon><CreateOutline /></n-icon></template>
+                                                <template #icon><n-icon><AddOutline /></n-icon></template>
                                                 {{ hasCoordinates ? 'Editar' : 'Agregar' }}
                                             </n-button>
                                             <PermissionTooltip permission="clients.edit" placement="top" :size="12" />
 
                                             <a v-if="googleMapsUrl" :href="googleMapsUrl" target="_blank" rel="noopener noreferrer" class="inline-block">
-                                                <n-button size="tiny" secondary round type="info">
+                                                <n-button size="tiny" secondary type="info">
                                                     <template #icon><n-icon><MapOutline/></n-icon></template> Ver en Mapa
                                                 </n-button>
                                             </a>
@@ -316,57 +339,53 @@ const copyCoordinates = async () => {
                             </div>
                         </div>
 
-                        <div v-if="hasPermission('clients.view_balance')" class="flex flex-col sm:flex-row gap-3 w-full lg:w-auto relative">
+                        <div v-if="hasPermission('clients.view_balance')" class="w-full lg:w-[400px] flex-shrink-0 relative">
                             <div class="absolute -top-2 -right-2 z-10">
                                 <PermissionTooltip permission="clients.view_balance" placement="left" :size="12" />
                             </div>
-                            <div class="bg-gray-50 rounded-xl p-4 border border-gray-100 flex flex-row sm:flex-col justify-between items-center sm:items-start w-full sm:min-w-[180px] h-auto sm:h-full relative">
-                                <div>
-                                    <div class="text-gray-500 text-[10px] font-bold uppercase tracking-wider mb-1">Saldo Pendiente</div>
-                                    <div class="flex items-center gap-1.5">
-                                        <div class="text-2xl font-bold" :class="stats.balance > 1 ? 'text-red-600' : 'text-emerald-600'">
-                                            {{ formatCurrency(stats.balance) }}
-                                        </div>
+                            <div class="bg-white rounded-xl border border-gray-200 p-4 shadow-sm h-full">
+                                <div class="flex items-center justify-between text-[11px] font-medium text-gray-500 mb-1.5">
+                                    <span>Pagado</span>
+                                    <span>Pendiente</span>
+                                </div>
+                                <div class="h-2 w-full rounded-full bg-gray-200 overflow-hidden">
+                                    <div class="h-full rounded-full bg-emerald-500 transition-all duration-500" :style="{ width: paidPercentage + '%' }"></div>
+                                </div>
+                                <div class="flex items-center justify-between text-[11px] font-bold mt-1">
+                                    <span class="text-emerald-600">{{ paidPercentage }}%</span>
+                                    <span class="text-red-600">{{ pendingPercentage }}%</span>
+                                </div>
+
+                                <div class="mt-4 pt-3 border-t border-gray-100 grid grid-cols-3 divide-x divide-gray-100">
+                                    <div class="pr-2.5">
                                         <n-tooltip trigger="hover" placement="top">
                                             <template #trigger>
-                                                <n-icon size="14" class="text-gray-400 cursor-pointer hover:text-gray-600"><InformationCircleOutline /></n-icon>
+                                                <div class="text-[10px] font-medium text-gray-500 mb-1 cursor-help">Saldo Pendiente</div>
                                             </template>
                                             Las órdenes de servicio con estatus "Cotización" no se toman en cuenta para el balance actual del cliente
                                         </n-tooltip>
+                                        <div class="text-lg font-black leading-tight break-words" :class="stats.balance > 1 ? 'text-red-600' : 'text-emerald-600'">
+                                            {{ formatCurrency(stats.balance) }}
+                                        </div>
                                     </div>
-                                </div>
-                                <div class="text-right sm:text-left">
-                                    <div class="mt-0 sm:mt-2 text-xs text-emerald-600 flex items-center justify-end sm:justify-start gap-1 font-medium" v-if="stats.balance <= 1">
-                                        <n-icon><CheckmarkCircleOutline /></n-icon> <span class="hidden xs:inline">Al corriente</span>
+                                    <div class="px-2.5">
+                                        <div class="text-[10px] font-medium text-gray-500 mb-1">Facturado</div>
+                                        <div class="text-base font-bold text-gray-900 leading-tight break-words">{{ formatCurrency(stats.total_debt) }}</div>
                                     </div>
-                                    <div class="mt-0 sm:mt-2 text-xs text-red-500 flex items-center justify-end sm:justify-start gap-1 font-medium" v-else>
-                                        <n-icon><AlertCircleOutline /></n-icon> <span class="hidden xs:inline">Pago req.</span>
-                                    </div>
-                                </div>
-                            </div>
-                            
-                            <div class="flex flex-col gap-2 w-full sm:w-auto">
-                                <div class="grid grid-cols-2 sm:flex sm:flex-col gap-2 w-full sm:w-auto">
-                                    <div class="bg-white border border-gray-100 px-3 py-2 rounded-xl shadow-sm flex flex-col justify-center">
-                                        <div class="text-[10px] text-gray-400 uppercase truncate">Facturado</div>
-                                        <div class="font-semibold text-gray-700 text-sm">{{ formatCurrency(stats.total_debt) }}</div>
-                                    </div>
-                                    <div class="bg-white border border-gray-100 px-3 py-2 rounded-xl shadow-sm flex flex-col justify-center">
-                                        <div class="text-[10px] text-gray-400 uppercase truncate">Pagado</div>
-                                        <div class="font-semibold text-gray-700 text-sm">{{ formatCurrency(stats.total_paid) }}</div>
+                                    <div class="pl-2.5">
+                                        <div class="text-[10px] font-medium text-gray-500 mb-1">Pagado</div>
+                                        <div class="text-base font-bold text-emerald-600 leading-tight break-words">{{ formatCurrency(stats.total_paid) }}</div>
+                                        <div class="text-[10px] font-semibold text-emerald-600 mt-0.5">{{ paidPercentage }}%</div>
                                     </div>
                                 </div>
 
                                 <!-- Desglose de intereses cobrados -->
-                                <div v-if="stats.total_interest_paid > 0" class="bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 flex items-center justify-between gap-2">
-                                    <div class="text-[10px] text-amber-700 font-medium">
-                                        <span class="font-bold">Intereses cobrados</span>
-                                    </div>
-                                    <div class="text-xs font-black text-amber-800">
-                                        {{ formatCurrency(stats.total_interest_paid) }}
-                                    </div>
+                                <div v-if="stats.total_interest_paid > 0" class="mt-3 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2">
+                                    <span class="text-[10px] text-amber-700 font-medium">Intereses cobrados</span>
+                                    <span class="text-xs font-black text-amber-800">{{ formatCurrency(stats.total_interest_paid) }}</span>
                                 </div>
                             </div>
+                            
                         </div>
                     </div>
 
@@ -379,66 +398,84 @@ const copyCoordinates = async () => {
                     </div>
                 </div>
 
-                <!-- CONTENIDO PRINCIPAL: PESTAÑAS (Integradas con URL) -->
-                <div class="bg-white rounded-2xl sm:rounded-3xl shadow-lg border border-gray-100 overflow-hidden min-h-[500px] p-2 lg:p-7">
+                <!-- BARRA DE PESTAÑAS -->
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-100 px-4 sm:px-6 mb-5">
                     <n-tabs 
                         :value="activeTab"
                         @update:value="handleTabChange"
                         type="line" 
-                        animated 
-                        pane-class="p-4 sm:p-6" 
                         justify-content="space-between"
-                        class="custom-tabs"
+                        class="custom-tabs client-tabs"
+                        pane-wrapper-class="hidden"
                     >
-                        
-                        <n-tab-pane name="services" tab="Servicios">
+                        <n-tab-pane name="services">
                             <template #tab>
-                                <div class="flex items-center gap-1.5">
-                                    <n-icon size="18"><ConstructOutline /></n-icon> 
+                                <div class="flex items-center gap-2">
+                                    <n-icon size="17"><ConstructOutline /></n-icon> 
                                     <span class="hidden sm:inline">Órdenes y Pagos</span>
                                     <span class="sm:hidden text-xs">Servicios</span>
-                                    <n-badge :value="client.service_orders.length" type="info" :max="99" class="scale-75 origin-left" />
+                                    <span v-if="(client.service_orders?.length || 0) > 0" class="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full bg-blue-100 text-blue-600 text-[10px] font-bold">
+                                        {{ client.service_orders.length }}
+                                    </span>
                                 </div>
                             </template>
-                            <ClientOrderDetail :client="client" :stats="stats" @open-payment="openPaymentModal" @refresh="handleRefresh" />
                         </n-tab-pane>
 
-                        <n-tab-pane name="tickets" tab="Tickets">
+                        <n-tab-pane name="tickets">
                             <template #tab>
-                                <div class="flex items-center gap-1.5">
-                                    <n-icon size="18"><TicketOutline /></n-icon> 
+                                <div class="flex items-center gap-2">
+                                    <n-icon size="17"><TicketOutline /></n-icon> 
                                     <span class="hidden sm:inline">Tickets</span>
                                     <span class="sm:hidden text-xs">Tickets</span>
-                                    <n-badge :value="client.tickets?.length || 0" type="warning" :max="99" class="scale-75 origin-left" />
+                                    <span v-if="(client.tickets?.length || 0) > 0" class="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full bg-blue-100 text-blue-600 text-[10px] font-bold">
+                                        {{ client.tickets.length }}
+                                    </span>
                                 </div>
                             </template>
-                            <ClientTicketsTab :client="client" />
                         </n-tab-pane>
 
-                        <n-tab-pane name="contacts" tab="Contactos">
+                        <n-tab-pane name="contacts">
                             <template #tab>
-                                <div class="flex items-center gap-1.5">
-                                    <n-icon size="18"><PeopleOutline /></n-icon> 
+                                <div class="flex items-center gap-2">
+                                    <n-icon size="17"><PeopleOutline /></n-icon> 
                                     <span class="hidden sm:inline">Contactos</span>
                                     <span class="sm:hidden text-xs">Contactos</span>
-                                    <n-badge :value="client.contacts?.length || 0" type="success" :max="99" class="scale-75 origin-left" />
+                                    <span v-if="(client.contacts?.length || 0) > 0" class="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full bg-blue-100 text-blue-600 text-[10px] font-bold">
+                                        {{ client.contacts.length }}
+                                    </span>
                                 </div>
                             </template>
-                            <ClientContactsTab :client="client" />
                         </n-tab-pane>
 
-                        <n-tab-pane name="documents" tab="Documentos">
+                        <n-tab-pane name="documents">
                             <template #tab>
-                                <div class="flex items-center gap-1.5">
-                                    <n-icon size="18"><DocumentTextOutline /></n-icon> 
+                                <div class="flex items-center gap-2">
+                                    <n-icon size="17"><DocumentTextOutline /></n-icon> 
                                     <span class="hidden sm:inline">Documentos</span>
                                     <span class="sm:hidden text-xs">Docs</span>
                                 </div>
                             </template>
-                            <ClientDocumentsTab :client="client" />
                         </n-tab-pane>
-
                     </n-tabs>
+                </div>
+
+                <!-- CONTENIDO DE LA PESTAÑA ACTIVA -->
+                <ClientOrderDetail
+                    v-if="activeTab === 'services'"
+                    :client="client"
+                    :stats="stats"
+                    @open-payment="openPaymentModal"
+                    @register-payment="openPaymentReception"
+                    @refresh="handleRefresh"
+                />
+                <div v-else-if="activeTab === 'tickets'" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6">
+                    <ClientTicketsTab :client="client" />
+                </div>
+                <div v-else-if="activeTab === 'contacts'" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6">
+                    <ClientContactsTab :client="client" />
+                </div>
+                <div v-else-if="activeTab === 'documents'" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6">
+                    <ClientDocumentsTab :client="client" />
                 </div>
             </div>
         </div>
@@ -456,12 +493,18 @@ const copyCoordinates = async () => {
             @paid="handleRefresh"
             @close="showPaymentModal = false; preselectedOrderId = null; preselectedAmount = null; lockPaymentAmount = false; paymentInstallmentNumber = null; preselectedInstallmentId = null; isLiquidating = false;"
         />
+
+        <PaymentReceptionModal
+            v-model:show="showPaymentReceptionModal"
+            :client="client"
+            :preselected-order-id="preselectedReceptionOrderId"
+            @close="preselectedReceptionOrderId = null"
+        />
     </AppLayout>
 </template>
 
 <style scoped>
-.n-avatar { --avatar-size: 60px; }
-@media (min-width: 640px) { .n-avatar { --avatar-size: 80px; } }
+.client-tabs :deep(.n-tabs-pane-wrapper) { display: none !important; }
 
 :deep(.n-tabs .n-tabs-tab) {
     padding-top: 12px;
@@ -477,8 +520,9 @@ const copyCoordinates = async () => {
         font-size: 0.95rem;
     }
 }
-:deep(.n-tabs .n-tabs-tab--active) { color: #4f46e5 !important; }
-:deep(.n-tabs .n-tabs-bar) { height: 3px; background-color: #4f46e5; border-radius: 3px; }
+:deep(.n-tabs .n-tabs-tab--active) { color: #2563eb !important; }
+:deep(.n-tabs .n-tabs-bar) { height: 3px; background-color: #2563eb; border-radius: 3px; }
+:deep(.n-data-table .n-data-table__pagination) { justify-content: flex-end; padding-top: 12px; }
 :deep(.n-data-table .n-data-table-th) {
     background-color: #f9fafb;
     font-size: 10px;

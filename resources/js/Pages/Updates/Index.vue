@@ -132,14 +132,24 @@ const activeMedia = computed(() => activeMediaList.value[viewerMediaIndex.value]
 const totalSections = computed(() => viewerUpdate.value?.sections?.length ?? 0);
 const isLastSection = computed(() => viewerSectionIndex.value >= totalSections.value - 1);
 
+// Visor ampliado (lightbox) de imágenes
+const showLightbox = ref(false);
+const lightboxImages = computed(() => activeMediaList.value
+    .map((media, index) => ({ media, index }))
+    .filter(({ media }) => media.type !== 'video'));
+const lightboxPosition = computed(() => lightboxImages.value
+    .findIndex(({ media }) => media.id === activeMedia.value?.id));
+
 const openViewer = (update) => {
     viewerUpdate.value = update;
     viewerSectionIndex.value = 0;
     viewerMediaIndex.value = 0;
+    showLightbox.value = false;
     showViewer.value = true;
 };
 
 const closeViewer = () => {
+    showLightbox.value = false;
     showViewer.value = false;
 };
 
@@ -147,6 +157,23 @@ const goToSection = (index) => {
     if (index < 0 || index >= totalSections.value) return;
     viewerSectionIndex.value = index;
     viewerMediaIndex.value = 0;
+    showLightbox.value = false;
+};
+
+const openLightbox = () => {
+    if (!activeMedia.value || activeMedia.value.type === 'video') return;
+    showLightbox.value = true;
+};
+
+const closeLightbox = () => {
+    showLightbox.value = false;
+};
+
+const stepLightbox = (direction) => {
+    const images = lightboxImages.value;
+    if (images.length < 2) return;
+    const next = (lightboxPosition.value + direction + images.length) % images.length;
+    viewerMediaIndex.value = images[next].index;
 };
 
 const markAsViewed = (update) => {
@@ -179,11 +206,13 @@ const prevSection = () => {
 const nextMedia = () => {
     if (activeMediaList.value.length < 2) return;
     viewerMediaIndex.value = (viewerMediaIndex.value + 1) % activeMediaList.value.length;
+    if (showLightbox.value && activeMedia.value?.type === 'video') showLightbox.value = false;
 };
 
 const prevMedia = () => {
     if (activeMediaList.value.length < 2) return;
     viewerMediaIndex.value = (viewerMediaIndex.value - 1 + activeMediaList.value.length) % activeMediaList.value.length;
+    if (showLightbox.value && activeMedia.value?.type === 'video') showLightbox.value = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -695,7 +724,9 @@ onBeforeUnmount(() => {
                                     :key="'image-' + activeMedia.id"
                                     :src="activeMedia.url"
                                     :alt="activeMedia.name"
-                                    class="max-h-full w-auto max-w-full rounded-lg object-contain"
+                                    class="max-h-full w-auto max-w-full cursor-zoom-in rounded-lg object-contain transition-transform hover:scale-[1.02]"
+                                    title="Clic para ampliar"
+                                    @click="openLightbox"
                                 />
                             </template>
 
@@ -796,6 +827,52 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
                 </div>
+            </div>
+        </n-modal>
+
+        <!-- Visor ampliado de imagen (misma pantalla) -->
+        <n-modal v-model:show="showLightbox" :auto-focus="false">
+            <div
+                v-if="showLightbox && activeMedia && activeMedia.type !== 'video'"
+                class="relative flex h-[92vh] w-[94vw] max-w-6xl items-center justify-center"
+            >
+                <img
+                    :key="'lightbox-' + activeMedia.id"
+                    :src="activeMedia.url"
+                    :alt="activeMedia.name"
+                    class="max-h-full max-w-full rounded-2xl object-contain shadow-2xl"
+                />
+
+                <button
+                    type="button"
+                    class="absolute right-0 top-0 flex items-center justify-center rounded-full bg-white/90 p-2 text-gray-700 shadow-lg transition-colors hover:bg-white"
+                    title="Cerrar"
+                    @click="closeLightbox"
+                >
+                    <n-icon size="22"><CloseOutline /></n-icon>
+                </button>
+
+                <template v-if="lightboxImages.length > 1">
+                    <button
+                        type="button"
+                        class="absolute left-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-700 shadow-lg transition-colors hover:bg-white"
+                        title="Anterior"
+                        @click="stepLightbox(-1)"
+                    >
+                        <n-icon size="24"><ChevronBackOutline /></n-icon>
+                    </button>
+                    <button
+                        type="button"
+                        class="absolute right-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-gray-700 shadow-lg transition-colors hover:bg-white"
+                        title="Siguiente"
+                        @click="stepLightbox(1)"
+                    >
+                        <n-icon size="24"><ChevronForwardOutline /></n-icon>
+                    </button>
+                    <span class="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-white">
+                        {{ lightboxPosition + 1 }} / {{ lightboxImages.length }}
+                    </span>
+                </template>
             </div>
         </n-modal>
 

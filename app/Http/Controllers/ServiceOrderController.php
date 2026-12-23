@@ -2460,7 +2460,8 @@ class ServiceOrderController extends Controller
             'ine_media' => 'nullable|array',
             'ine_media.*' => 'nullable|integer',
             'ine_images' => 'nullable|array',
-            'ine_images.*' => 'nullable|string',
+            'ine_images.*' => 'nullable|array',
+            'ine_images.*.*' => 'nullable|string',
         ]);
 
         $fields = array_merge([
@@ -2496,15 +2497,21 @@ class ServiceOrderController extends Controller
             $userId = (int) ($validated[$key] ?? 0);
             $personName = (string) ($users[$userId]->name ?? $fields[$role.'_nombre'] ?? $role);
 
-            // 1) Imagen JPEG convertida en el navegador: se incrusta directo en el
-            //    PDF como Data URI (no depende de archivos temporales ni de GD).
-            if ($userId && !empty($ineImages[$role])) {
-                $payload = $this->imagePagePayloadFromDataUrl((string) $ineImages[$role], $personName, 'INE.jpg');
+            // 1) Páginas JPEG convertidas en el navegador (imagen o PDF rasterizado):
+            //    se incrustan directo en el PDF como Data URI (no depende de archivos
+            //    temporales ni de GD). Una INE en PDF puede aportar varias páginas.
+            $addedPages = false;
+            foreach ((array) ($ineImages[$role] ?? []) as $dataUrl) {
+                $payload = $this->imagePagePayloadFromDataUrl((string) $dataUrl, $personName, 'INE.jpg');
 
                 if ($payload !== null) {
-                    $inePages[$role] = $payload;
-                    continue;
+                    $inePages[] = $payload;
+                    $addedPages = true;
                 }
+            }
+
+            if ($addedPages) {
+                continue;
             }
 
             // 2) Respaldo: archivo original vinculado al usuario
@@ -2518,7 +2525,9 @@ class ServiceOrderController extends Controller
                     ->first();
             }
 
-            $inePages[$role] = $media ? $this->inePagePayload($media, $personName) : null;
+            if ($media) {
+                $inePages[] = $this->inePagePayload($media, $personName);
+            }
         }
 
         // Las imágenes van dentro del HTML como Data URI y Dompdf las copia a su
