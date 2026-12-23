@@ -11,6 +11,7 @@ import OrderFilesTab from './Components/OrderFilesTab.vue';
 import OrderConditioningTab from './Components/OrderConditioningTab.vue';
 import OrderMonitoringTab from './Components/OrderMonitoringTab.vue';
 import ServiceDocumentationWizard from './Components/ServiceDocumentationWizard.vue';
+import PaymentReceptionModal from '@/Components/MyComponents/PaymentReceptionModal.vue';
 
 import { 
     NButton, NTag, NCard, NTabs, NTabPane, 
@@ -21,7 +22,7 @@ import {
     ArrowBackOutline, CreateOutline, TrashOutline, LocationOutline, ChevronDownOutline, 
     CheckmarkCircleOutline, ClipboardOutline, InformationCircleOutline, 
     HomeOutline, SaveOutline, DocumentTextOutline, CopyOutline, EllipsisVerticalOutline,
-    PulseOutline
+    PulseOutline, CashOutline
 } from '@vicons/ionicons5';
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
 
@@ -48,6 +49,9 @@ const conditioningAttentionType = computed(() => {
     if (!props.order.requires_pre_installation) return 'none';
     return allConditioningsCompleted.value ? 'completed' : 'pending';
 });
+
+// --- REGISTRO DE PAGO EN EFECTIVO (RECEPCIÓN CON FIRMA) ---
+const showPaymentReceptionModal = ref(false);
 
 // --- LÓGICA DE PESTAÑAS Y URL ---
 const activeTab = ref(
@@ -571,6 +575,11 @@ const handleDocumentationSelect = (key) => {
                         {{ hasNoMaterials ? 'Sin materiales' : (materialsReported ? 'Material Conciliado' : 'Conciliar Material') }}
                     </n-button>
 
+                    <n-button type="primary" secondary @click="showPaymentReceptionModal = true">
+                        <template #icon><n-icon><CashOutline /></n-icon></template>
+                        Registrar pago
+                    </n-button>
+
                     <PermissionTooltip permission="service_documentation.generate" placement="bottom" :size="13" />
                     <n-dropdown
                         v-if="hasPermission('service_documentation.generate') && documentationOptions.length"
@@ -969,6 +978,14 @@ const handleDocumentationSelect = (key) => {
             v-model:show="showDocWizard"
             :order="order"
             :steps="documentation_steps || []"
+        />
+
+        <!-- REGISTRAR PAGO EN EFECTIVO (RECEPCIÓN CON FIRMA) -->
+        <PaymentReceptionModal
+            v-model:show="showPaymentReceptionModal"
+            :client="order.client"
+            :order-id="order.id"
+            :modal-title="`Registrar pago · OS #${order.id}`"
         />
 
     </AppLayout>

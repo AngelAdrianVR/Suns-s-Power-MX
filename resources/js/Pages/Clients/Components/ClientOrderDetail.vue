@@ -5,19 +5,18 @@ import { useSecureFile } from '@/Composables/useSecureFile';
 import { router, Link, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import {
-    NSelect, NTag, NIcon, NButton, NSpin, NDataTable, NTimeline,
-    NTimelineItem, NDivider, NEmpty, NTooltip, NGrid, NGridItem,
-    NStatistic, NCard, NAlert, NBadge, NModal, createDiscreteApi,
+    NSelect, NTag, NIcon, NButton, NSpin, NDataTable,
+    NEmpty, NTooltip, NCard, NAlert, NModal, NBadge, createDiscreteApi,
     NSpace, NForm, NFormItem, NInputNumber, NDatePicker, NInput,
     NUpload, NUploadDragger, NPopselect, NSwitch
 } from 'naive-ui';
 import {
-    ConstructOutline, WalletOutline, AlertCircleOutline,
-    CheckmarkCircleOutline, TimeOutline, CloseCircleOutline,
+    WalletOutline, AlertCircleOutline, CheckmarkCircleOutline,
     MailOutline, LogoWhatsapp, CashOutline, EyeOutline,
-    SendOutline, AttachOutline, CalendarOutline,
+    SendOutline, CalendarOutline,
     CreateOutline, SaveOutline, CloseOutline,
-    PencilOutline, TrashOutline, CloudUploadOutline, ChevronDownOutline
+    PencilOutline, TrashOutline, CloudUploadOutline, ChevronDownOutline,
+    AddOutline, DownloadOutline
 } from '@vicons/ionicons5';
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
 
@@ -26,7 +25,7 @@ const props = defineProps({
     stats: Object,
 });
 
-const emit = defineEmits(['open-payment', 'refresh']);
+const emit = defineEmits(['open-payment', 'register-payment', 'refresh']);
 
 const { hasPermission } = usePermissions();
 const { openFileWithRetry } = useSecureFile();
@@ -161,31 +160,6 @@ const handleOrderStatusUpdate = (newStatus) => {
     });
 };
 
-// --- Color de estatus de pago ---
-const paymentStatusStyle = (status) => {
-    const map = {
-        on_time: { color: '#10b981', bg: '#d1fae5', label: 'A tiempo' },
-        late: { color: '#f59e0b', bg: '#fef3c7', label: 'Extemporáneo' },
-        defaulted: { color: '#ef4444', bg: '#fee2e2', label: 'Incumplido' },
-        pending: { color: '#6b7280', bg: '#f3f4f6', label: 'Pendiente' },
-        upcoming: { color: '#3b82f6', bg: '#dbeafe', label: 'Próximo' },
-        paid: { color: '#10b981', bg: '#d1fae5', label: 'Pagado' },
-    };
-    return map[status] || map.pending;
-};
-
-const statusIcon = (status) => {
-    const map = {
-        on_time: CheckmarkCircleOutline,
-        late: TimeOutline,
-        defaulted: CloseCircleOutline,
-        pending: TimeOutline,
-        upcoming: CalendarOutline,
-        paid: CheckmarkCircleOutline,
-    };
-    return map[status] || TimeOutline;
-};
-
 // --- Recordatorio (info obtenida del cliente directamente) ---
 const canSendReminder = computed(() => {
     const primaryContact = props.client?.contacts?.find(c => c.is_primary) || props.client?.contacts?.[0];
@@ -206,6 +180,25 @@ const nextPendingId = computed(() => {
 });
 
 const isNextPending = (inst) => inst?.id === nextPendingId.value;
+
+const installmentBadgeClass = (inst) => {
+    if (inst.payment || inst.status === 'paid' || inst.status === 'on_time') return 'bg-emerald-50 text-emerald-600';
+    const map = {
+        defaulted: 'bg-red-50 text-red-600',
+        late: 'bg-amber-50 text-amber-700',
+        upcoming: 'bg-blue-100 text-blue-600',
+        pending: 'bg-gray-100 text-gray-500',
+    };
+    return map[inst.status] || 'bg-gray-100 text-gray-500';
+};
+
+const installmentDotClass = (inst) => {
+    if (isNextPending(inst)) return 'border-blue-600';
+    if (inst.status === 'defaulted') return 'border-red-500';
+    if (inst.status === 'late') return 'border-amber-500';
+    if (inst.payment || inst.status === 'paid' || inst.status === 'on_time') return 'border-emerald-500';
+    return 'border-gray-300';
+};
 
 const hasLateInstallments = computed(() => {
     if (!projectionData.value?.installments?.length) return false;
@@ -515,7 +508,7 @@ const paymentColumns = [
                     trigger: () => h(NButton, {
                         circle: true, size: 'small', quaternary: true, type: 'info',
                         onClick: () => openFileWithRetry(url)
-                    }, { icon: () => h(NIcon, null, { default: () => h(AttachOutline) }) }),
+                    }, { icon: () => h(NIcon, null, { default: () => h(DownloadOutline) }) }),
                     default: () => 'Ver Comprobante'
                 });
             }
@@ -796,11 +789,13 @@ const saveProjection = async () => {
 </script>
 
 <template>
-    <div>
+    <div class="space-y-5">
+        <!-- TARJETA: DETALLE DE SERVICIO -->
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-6">
         <!-- ENCABEZADO: SELECTOR DE ORDEN + BOTÓN NUEVA ORDEN -->
-        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-5 gap-3">
-            <div class="flex-1 max-w-lg w-full">
-                <h3 class="text-base sm:text-lg font-bold text-gray-800 mb-2">Detalle de Servicio</h3>
+        <div class="mb-4">
+            <h3 class="text-base font-bold text-gray-900 mb-2">Detalle de Servicio</h3>
+            <div class="flex flex-col sm:flex-row sm:items-center gap-3">
                 <n-select
                     v-model:value="selectedOrderId"
                     :options="orderOptions"
@@ -808,20 +803,28 @@ const saveProjection = async () => {
                     filterable
                     :loading="loadingProjection"
                     :disabled="!orderOptions.length"
-                    class="w-full"
+                    class="w-full sm:max-w-md"
                 />
-            </div>
-            <div class="flex items-center gap-1 mt-2 sm:mt-0">
-                <PermissionTooltip permission="service_orders.create" placement="bottom" :size="12" />
-                <n-button
-                    v-if="hasPermission('service_orders.create')"
-                    type="primary" round size="small"
-                    @click="router.visit(route('service-orders.create', { client_id: client.id }))"
-                    class="w-full sm:w-auto"
-                >
-                    <template #icon><n-icon><ConstructOutline /></n-icon></template>
-                    Nueva Orden
-                </n-button>
+                <div class="sm:ml-auto flex items-center gap-1.5 flex-wrap">
+                    <n-button
+                        type="primary" secondary size="small"
+                        :disabled="!selectedOrder"
+                        @click="emit('register-payment', selectedOrderId)"
+                    >
+                        <template #icon><n-icon><CashOutline /></n-icon></template>
+                        Registrar pago
+                    </n-button>
+                    <PermissionTooltip permission="service_orders.create" placement="bottom" :size="12" />
+                    <n-button
+                        v-if="hasPermission('service_orders.create')"
+                        type="primary" size="small"
+                        @click="router.visit(route('service-orders.create', { client_id: client.id }))"
+                        class="w-full sm:w-auto"
+                    >
+                        <template #icon><n-icon><AddOutline /></n-icon></template>
+                        Nueva Orden
+                    </n-button>
+                </div>
             </div>
         </div>
 
@@ -836,11 +839,11 @@ const saveProjection = async () => {
 
             <template v-else-if="selectedOrder">
                 <!-- TARJETA RESUMEN DE LA ORDEN -->
-                <n-card size="small" :bordered="false" class="mb-4 rounded-xl"
-                    :class="orderRemaining <= 1 ? 'bg-emerald-50/80 border-2 border-emerald-300' : 'bg-gray-50/50'">
+                <div class="rounded-xl border p-4"
+                    :class="orderRemaining <= 1 ? 'bg-emerald-50/80 border-emerald-300' : 'bg-gray-50/60 border-gray-200'">
                     <!-- BANNER DE PAGADO -->
                     <div v-if="orderRemaining <= 1"
-                        class="flex items-center gap-2 bg-emerald-100 text-emerald-800 px-4 py-2 rounded-lg mb-3 -mt-1">
+                        class="flex items-center gap-2 bg-emerald-100 text-emerald-800 px-4 py-2 rounded-lg mb-3">
                         <n-icon size="22" class="text-emerald-600"><CheckmarkCircleOutline /></n-icon>
                         <span class="font-bold text-sm">Servicio completamente pagado</span>
                         <n-tag type="success" size="tiny" round :bordered="false">Al corriente</n-tag>
@@ -852,87 +855,81 @@ const saveProjection = async () => {
                         Esta orden está en estatus <strong>Cotización</strong> y no se toma en cuenta para el balance del cliente.
                     </n-alert>
 
-                    <n-grid :cols="4" x-gap="12" y-gap="8" responsive="screen" item-responsive>
-                        <n-grid-item span="4 m:2 l:1">
-                            <n-statistic label="Estado" tabular-nums>
-                                <div class="flex items-center gap-1">
-                                    <n-popselect
-                                        v-if="hasPermission('service_orders.change_status')"
-                                        :options="orderStatusOptions"
-                                        :value="selectedOrder.status"
-                                        @update:value="handleOrderStatusUpdate"
-                                        trigger="click"
-                                    >
-                                        <n-tag :type="statusColorMap[selectedOrder.status] || 'default'" size="small" round :bordered="false" class="cursor-pointer hover:opacity-80">
-                                            {{ selectedOrder.status }} <n-icon class="ml-1"><ChevronDownOutline /></n-icon>
-                                        </n-tag>
-                                    </n-popselect>
-                                    <n-tag v-else :type="statusColorMap[selectedOrder.status] || 'default'" size="small" round :bordered="false">
-                                        {{ selectedOrder.status }}
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div>
+                            <div class="text-[11px] text-gray-500 mb-1.5">Estado</div>
+                            <div class="flex items-center gap-1">
+                                <n-popselect
+                                    v-if="hasPermission('service_orders.change_status')"
+                                    :options="orderStatusOptions"
+                                    :value="selectedOrder.status"
+                                    @update:value="handleOrderStatusUpdate"
+                                    trigger="click"
+                                >
+                                    <n-tag :type="statusColorMap[selectedOrder.status] || 'default'" size="small" round :bordered="false" class="cursor-pointer hover:opacity-80">
+                                        {{ selectedOrder.status }} <n-icon class="ml-1"><ChevronDownOutline /></n-icon>
                                     </n-tag>
-                                </div>
-                            </n-statistic>
-                        </n-grid-item>
-                        <n-grid-item span="4 m:2 l:1">
-                            <n-statistic label="Plan de Pago" tabular-nums>
-                                <template v-if="selectedOrder.payment_method">
-                                    <div class="flex items-center gap-1 flex-wrap">
-                                        <n-tag type="info" size="small" round :bordered="false">
-                                            {{ paymentPlanLabel(selectedOrder.payment_method) }}
-                                        </n-tag>
-                                        <n-button
-                                            v-if="canModifyPaymentPlan"
-                                            size="tiny" text type="warning"
-                                            @click="openPaymentMethodModal"
-                                        >
-                                            Editar
-                                        </n-button>
-                                    </div>
-                                </template>
+                                </n-popselect>
+                                <n-tag v-else :type="statusColorMap[selectedOrder.status] || 'default'" size="small" round :bordered="false">
+                                    {{ selectedOrder.status }}
+                                </n-tag>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500 mb-1.5">Plan de Pago</div>
+                            <div v-if="selectedOrder.payment_method" class="flex items-center gap-1 flex-wrap">
+                                <n-tag type="info" size="small" round :bordered="false">
+                                    {{ paymentPlanLabel(selectedOrder.payment_method) }}
+                                </n-tag>
                                 <n-button
-                                    v-else-if="canModifyPaymentPlan"
+                                    v-if="canModifyPaymentPlan"
                                     size="tiny" text type="warning"
                                     @click="openPaymentMethodModal"
                                 >
-                                    Agregar plan de pago
+                                    Editar
                                 </n-button>
-                                <span v-else class="text-xs text-gray-400 italic">Sin plan</span>
-                            </n-statistic>
-                        </n-grid-item>
-                        <n-grid-item span="4 m:2 l:1">
-                            <n-statistic label="Total" :value="formatCurrency(selectedOrder.total_amount)" />
-                        </n-grid-item>
-                        <n-grid-item span="4 m:2 l:1">
-                            <n-statistic label="Saldo Pendiente" tabular-nums>
-                                <template #default>
-                                    <div class="flex items-center gap-1.5">
-                                        <span :style="orderRemaining > 1 ? 'color: #ef4444' : 'color: #10b981'"
-                                            class="font-bold">
-                                            {{ formatCurrency(orderRemaining) }}
-                                        </span>
-                                        <n-icon v-if="orderRemaining <= 1" size="20" class="text-emerald-500">
-                                            <CheckmarkCircleOutline />
-                                        </n-icon>
-                                    </div>
-                                </template>
-                            </n-statistic>
-                        </n-grid-item>
-                    </n-grid>
+                            </div>
+                            <n-button
+                                v-else-if="canModifyPaymentPlan"
+                                size="tiny" text type="warning"
+                                @click="openPaymentMethodModal"
+                            >
+                                Agregar plan de pago
+                            </n-button>
+                            <span v-else class="text-xs text-gray-400 italic">Sin plan</span>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500 mb-1.5">Total</div>
+                            <div class="text-lg sm:text-xl font-bold text-gray-900 leading-tight">{{ formatCurrency(selectedOrder.total_amount) }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500 mb-1.5">Saldo Pendiente</div>
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-lg sm:text-xl font-bold leading-tight" :class="orderRemaining > 1 ? 'text-red-600' : 'text-emerald-600'">
+                                    {{ formatCurrency(orderRemaining) }}
+                                </span>
+                                <n-icon v-if="orderRemaining <= 1" size="18" class="text-emerald-500">
+                                    <CheckmarkCircleOutline />
+                                </n-icon>
+                            </div>
+                        </div>
+                    </div>
 
                     <!-- Datos adicionales -->
-                    <n-grid v-if="selectedOrder.price_per_module || selectedOrder.system_type || selectedOrder.service_number" :cols="3" x-gap="12" class="mt-3 pt-3 border-t border-gray-200">
-                        <n-grid-item v-if="selectedOrder.service_number">
-                            <div class="text-[10px] text-gray-400 uppercase">Nº Servicio</div>
-                            <div class="text-sm font-medium">{{ selectedOrder.service_number }}</div>
-                        </n-grid-item>
-                        <n-grid-item v-if="selectedOrder.system_type">
-                            <div class="text-[10px] text-gray-400 uppercase">Tipo de Sistema</div>
-                            <div class="text-sm font-medium">{{ selectedOrder.system_type }}</div>
-                        </n-grid-item>
-                        <n-grid-item>
-                            <div class="text-[10px] text-gray-400 uppercase">Precio Mantenimiento / Módulo</div>
+                    <div v-if="selectedOrder.price_per_module || selectedOrder.system_type || selectedOrder.service_number"
+                        class="mt-4 pt-4 border-t border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div v-if="selectedOrder.service_number">
+                            <div class="text-[11px] text-gray-500 mb-1">Nº Servicio</div>
+                            <div class="text-sm font-medium text-gray-800">{{ selectedOrder.service_number }}</div>
+                        </div>
+                        <div v-if="selectedOrder.system_type">
+                            <div class="text-[11px] text-gray-500 mb-1">Tipo de Sistema</div>
+                            <div class="text-sm font-medium text-gray-800">{{ selectedOrder.system_type }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-gray-500 mb-1">Precio Mantenimiento / Módulo</div>
                             <div v-if="!isEditingPrice" class="flex items-center gap-1">
-                                <span class="text-sm font-medium">{{ selectedOrder.price_per_module ? formatCurrency(selectedOrder.price_per_module) : '—' }}</span>
+                                <span class="text-sm font-medium text-gray-800">{{ selectedOrder.price_per_module ? formatCurrency(selectedOrder.price_per_module) : '—' }}</span>
                                 <n-button size="tiny" text type="primary" @click="startEditPrice">
                                     <template #icon><n-icon><CreateOutline /></n-icon></template>
                                 </n-button>
@@ -953,40 +950,58 @@ const saveProjection = async () => {
                                 </n-button>
                                 <n-button size="tiny" @click="cancelEditPrice">X</n-button>
                             </div>
-                        </n-grid-item>
-                    </n-grid>
+                        </div>
+                    </div>
 
-                    <div class="mt-3 flex gap-2 flex-wrap">
-                        <n-button size="tiny" secondary round @click="router.visit(route('service-orders.show', selectedOrder.id))">
+                    <div class="mt-4 pt-4 border-t border-gray-200 flex gap-2 flex-wrap">
+                        <n-button size="small" @click="router.visit(route('service-orders.show', selectedOrder.id))">
                             <template #icon><n-icon><EyeOutline /></n-icon></template>
                             Ver Orden Completa
                         </n-button>
                         <div class="flex items-center gap-1">
                             <PermissionTooltip permission="collection.create" placement="top" :size="11" />
                             <n-button v-if="hasPermission('collection.create') && orderRemaining > 1"
-                                size="tiny" type="success" secondary round
+                                size="small" type="success" secondary
                                 @click="openGeneralPayment()">
                                 <template #icon><n-icon><CashOutline /></n-icon></template>
                                 {{ selectedOrder.payment_method === 'Personalizado' ? 'Registrar Abono' : 'Liquidar Servicio' }}
                             </n-button>
                         </div>
                     </div>
-                </n-card>
+                </div>
 
                 <!-- PLAN DE PAGOS (PROYECCIÓN) - COLAPSABLE -->
-                <div class="mb-4">
-                    <div class="flex items-center justify-between mb-3">
-                        <h4 class="text-sm font-bold text-gray-700 flex items-center gap-2 cursor-pointer select-none"
-                            @click="planExpanded = !planExpanded">
-                            <n-icon v-if="orderRemaining <= 1" class="text-emerald-500"><CheckmarkCircleOutline /></n-icon>
-                            <n-icon v-else><CalendarOutline /></n-icon>
-                            Plan de Pagos
-                            <n-badge v-if="hasLateInstallments" dot type="error" />
-                            <n-icon size="16" class="text-gray-400 transition-transform" :class="planExpanded ? 'rotate-180' : ''">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-                            </n-icon>
-                        </h4>
-                        <div class="flex items-center gap-2">
+                <div class="mt-4 bg-white rounded-xl border border-gray-200 overflow-hidden">
+                    <!-- Encabezado -->
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 sm:px-5 py-3.5 cursor-pointer select-none"
+                        @click="planExpanded = !planExpanded">
+                        <div class="flex items-start gap-2.5 min-w-0">
+                            <n-icon size="18" class="text-gray-600 mt-0.5"><CalendarOutline /></n-icon>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm sm:text-[15px] font-bold text-gray-900">Plan de Pagos</span>
+                                    <n-icon size="15" class="text-gray-500 transition-transform" :class="planExpanded ? 'rotate-180' : ''">
+                                        <ChevronDownOutline />
+                                    </n-icon>
+                                    <n-badge v-if="hasLateInstallments" dot type="error" />
+                                </div>
+                                <div v-if="!planExpanded && projectionData?.installments?.length" class="text-[11px] text-gray-500 mt-0.5">
+                                    {{ projectionData.installments.length }} cuotas — Clic para desplegar el plan completo
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 flex-wrap" @click.stop>
+                            <span v-if="planExpanded && projectionData?.installments?.length"
+                                class="inline-flex items-center rounded-full px-3 py-1 text-[11px] font-semibold"
+                                :class="totalInterest > 0 ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-700'">
+                                Total cuotas pendientes: {{ formatCurrency(totalProjectedWithInterest) }}
+                            </span>
+                            <span v-if="planExpanded && totalInterest > 0" class="text-[10px] text-red-500 bg-red-50 px-2 py-0.5 rounded-full font-medium">
+                                +{{ formatCurrency(totalInterest) }} interés
+                            </span>
+                            <span v-if="planExpanded && Math.abs(totalProjectedPending - orderRemaining) >= 1" class="text-[10px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full font-medium">
+                                Saldo: {{ formatCurrency(orderRemaining) }}
+                            </span>
                             <n-tag v-if="orderRemaining <= 1" type="success" size="tiny" round :bordered="false">
                                 <template #icon><n-icon size="12"><CheckmarkCircleOutline /></n-icon></template>
                                 Todo pagado
@@ -1002,284 +1017,256 @@ const saveProjection = async () => {
                         </div>
                     </div>
 
-                    <!-- Proyección Personalizado: proyecciones manuales -->
-                    <div v-if="selectedOrder.payment_method === 'Personalizado'" class="mb-3">
-                        <n-alert type="info" :bordered="false" class="mb-2">
-                            Plan de pago <strong>personalizado</strong>. Puedes registrar proyecciones de pago manualmente.
-                        </n-alert>
-                        <div class="flex items-center gap-1">
-                            <PermissionTooltip permission="collection.create" placement="top" :size="11" />
-                            <n-button
-                                v-if="hasPermission('collection.create') && orderRemaining > 1"
-                                size="tiny" secondary type="primary" round
-                                @click="openAddProjectionModal"
-                            >
-                                <template #icon><n-icon><CalendarOutline /></n-icon></template>
-                                Agregar proyección de pago
-                            </n-button>
+                    <!-- Contenido desplegable -->
+                    <div v-if="planExpanded" class="px-4 sm:px-5 pb-4 sm:pb-5 pt-4 border-t border-gray-100">
+                        <!-- Proyección Personalizado: proyecciones manuales -->
+                        <div v-if="selectedOrder.payment_method === 'Personalizado'" class="mb-4">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-blue-50/70 border border-blue-100 rounded-xl px-3 py-2.5">
+                                <span class="text-xs text-gray-600">
+                                    Plan de pago <strong>personalizado</strong>. Puedes registrar proyecciones de pago manualmente.
+                                </span>
+                                <div class="flex items-center gap-1">
+                                    <PermissionTooltip permission="collection.create" placement="top" :size="11" />
+                                    <n-button
+                                        v-if="hasPermission('collection.create') && orderRemaining > 1"
+                                        size="tiny" secondary type="primary" round
+                                        @click="openAddProjectionModal"
+                                    >
+                                        <template #icon><n-icon><AddOutline /></n-icon></template>
+                                        Agregar proyección de pago
+                                    </n-button>
+                                </div>
+                            </div>
                         </div>
-                    </div>
 
-                    <!-- Barra de total cuotas pendientes -->
-                    <div v-if="projectionData?.installments?.length && planExpanded" class="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 mb-2 border border-gray-200">
-                        <span class="text-xs text-gray-500 font-medium">Total cuotas pendientes:</span>
-                        <div class="flex items-center gap-2">
-                            <span class="font-bold text-sm" :class="totalInterest > 0 ? 'text-red-600' : 'text-emerald-600'">
-                                {{ formatCurrency(totalProjectedWithInterest) }}
-                            </span>
-                            <span v-if="totalInterest > 0" class="text-[10px] text-red-500 bg-red-50 px-2 py-0.5 rounded-full font-medium">
-                                +{{ formatCurrency(totalInterest) }} interés
-                            </span>
-                            <span v-if="Math.abs(totalProjectedPending - orderRemaining) >= 1" class="text-[10px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full font-medium">
-                                Saldo: {{ formatCurrency(orderRemaining) }}
-                            </span>
-                        </div>
-                    </div>
+                        <!-- Lista de cuotas -->
+                        <div v-if="projectionData?.installments?.length" class="space-y-3">
+                            <div v-for="inst in projectionData.installments" :key="inst.installment" class="relative flex gap-2 sm:gap-3">
+                                <!-- Línea de tiempo -->
+                                <div class="relative flex flex-col items-center pt-5 flex-shrink-0 w-4">
+                                    <span class="w-3.5 h-3.5 rounded-full border-2 bg-white z-10 relative"
+                                        :class="[installmentDotClass(inst), isNextPending(inst) ? 'ring-4 ring-blue-100' : '']"></span>
+                                    <span v-if="inst.installment !== projectionData.installments.length"
+                                        class="absolute top-9 -bottom-3 w-px bg-gray-200"></span>
+                                </div>
 
-                    <!-- Timeline de cuotas para MSI / Contado -->
-                    <div v-if="projectionData?.installments?.length && planExpanded" class="bg-white rounded-xl border border-gray-100 p-4">
-                        <n-timeline>
-                            <n-timeline-item
-                                v-for="inst in projectionData.installments"
-                                :key="inst.installment"
-                                :color="isNextPending(inst) ? paymentStatusStyle(inst.status).color : '#d1d5db'"
-                                :type="isNextPending(inst) ? (inst.status === 'defaulted' ? 'error' : inst.status === 'late' ? 'warning' : inst.status === 'on_time' ? 'success' : 'info') : 'default'"
-                            >
-                                <template #header>
-                                    <div class="flex items-center gap-2 flex-wrap">
-                                        <span class="font-bold text-gray-800">{{ inst.label }}</span>
-                                        <!-- Solo mostrar estatus detallado en la siguiente cuota pendiente o pagadas -->
-                                        <n-tag
-                                            :type="inst.status === 'defaulted' ? 'error' : inst.status === 'late' ? 'warning' : inst.status === 'on_time' ? 'success' : inst.status === 'paid' ? 'success' : inst.status === 'upcoming' ? 'info' : 'default'"
-                                            size="tiny" round :bordered="false"
-                                        >
-                                            {{ inst.status === 'paid' || inst.status === 'on_time' ? 'Pagado' : inst.status_label }}
-                                        </n-tag>
-                                        <!-- Botón editar cuota (requiere payments.edit, solo cuotas no pagadas) -->
-                                        <PermissionTooltip permission="payments.edit" placement="top" :size="10" />
-                                        <n-button
-                                            v-if="!inst.payment && inst.status !== 'paid' && inst.status !== 'on_time' && hasPermission('payments.edit')"
-                                            size="tiny" text type="primary"
-                                            @click="startEditInstallment(inst)"
-                                        >
-                                            <template #icon><n-icon><PencilOutline /></n-icon></template>
-                                        </n-button>
-                                        <!-- Botón eliminar proyección (solo Personalizado y sin pago) -->
-                                        <n-button
-                                            v-if="selectedOrder.payment_method === 'Personalizado' && !inst.payment && inst.status !== 'paid' && inst.status !== 'on_time' && hasPermission('payments.edit')"
-                                            size="tiny" text type="error"
-                                            @click="handleDeleteInstallment(inst)"
-                                        >
-                                            <template #icon><n-icon><TrashOutline /></n-icon></template>
-                                        </n-button>
-                                    </div>
-                                </template>
-
-                                <!-- MODO EDICIÓN (requiere payments.edit) -->
-                                <template v-if="editingInstallmentId === inst.id && hasPermission('payments.edit')">
-                                    <div class="space-y-2 text-sm">
-                                        <div class="flex items-center gap-2">
-                                            <span class="text-gray-500 w-24">Fecha:</span>
-                                            <n-date-picker
-                                                v-model:value="editingInstallmentData.projected_date"
-                                                type="date"
-                                                size="small"
-                                                class="w-36"
-                                            />
-                                        </div>
-                                        <div class="flex items-center gap-2">
-                                            <span class="text-gray-500 w-24">Monto:</span>
-                                            <n-input-number
-                                                v-model:value="editingInstallmentData.amount"
-                                                :min="0"
-                                                :precision="2"
-                                                size="tiny"
-                                                class="w-32"
-                                            >
-                                                <template #prefix>$</template>
-                                            </n-input-number>
-                                        </div>
-                                        <div class="flex items-center gap-2">
-                                            <span class="text-gray-500 w-24">Descripción:</span>
-                                            <n-input
-                                                v-model:value="editingInstallmentData.label"
-                                                size="tiny"
-                                                class="flex-1"
-                                                placeholder="Ej: Segunda quincena de julio"
-                                                :maxlength="255"
-                                            />
-                                        </div>
-                                        <div class="flex items-center gap-1 mt-2">
-                                            <n-button size="tiny" type="primary" @click="saveInstallment" :loading="isSavingInstallment">
-                                                <template #icon><n-icon><SaveOutline /></n-icon></template> Guardar
-                                            </n-button>
-                                            <n-button size="tiny" @click="cancelEditInstallment">
-                                                <template #icon><n-icon><CloseOutline /></n-icon></template> Cancelar
-                                            </n-button>
-                                        </div>
-                                    </div>
-                                </template>
-
-                                <!-- MODO VISUALIZACIÓN -->
-                                <template v-else>
-                                    <div class="space-y-1 text-sm">
-                                        <div class="flex justify-between">
-                                            <span class="text-gray-500">Fecha proyectada:</span>
-                                            <span class="font-medium">{{ formatDate(inst.projected_date) }}</span>
-                                        </div>
-                                        <div class="flex justify-between">
-                                            <span class="text-gray-500">Monto:</span>
-                                            <span class="font-bold">{{ formatCurrency(inst.amount) }}</span>
-                                        </div>
-
-                                        <!-- Interés moratorio -->
-                                        <div v-if="inst.interest > 0" class="flex justify-between text-red-500">
-                                            <span class="flex items-center gap-1">
-                                                <n-icon size="14"><AlertCircleOutline /></n-icon>
-                                                Interés ({{ inst.interest_days || inst.days_late || 0 }} día(s) · 10% mensual compuesto diario):
-                                            </span>
-                                            <span class="font-bold">+ {{ formatCurrency(inst.interest) }}</span>
-                                        </div>
-                                        <div v-if="inst.interest > 0" class="flex justify-between border-t border-red-100 pt-1 mt-1">
-                                            <span class="text-gray-700 font-semibold">Total a pagar:</span>
-                                            <span class="font-black text-red-600">{{ formatCurrency(inst.total_with_interest) }}</span>
-                                        </div>
-
-                                        <!-- Sin interés: registro tardío en sistema -->
-                                        <div v-if="inst.apply_interest === false && (inst.status === 'late' || inst.status === 'defaulted')" class="text-[10px] text-gray-400 mt-1">
-                                            Interés moratorio desactivado
-                                        </div>
-
-                                        <!-- Toggle de interés moratorio (todas las modalidades, cuotas sin pago) -->
-                                        <div
-                                            v-if="!inst.payment && inst.status !== 'paid' && inst.status !== 'on_time' && hasPermission('payments.edit')"
-                                            class="flex items-center justify-between bg-gray-50 rounded-lg px-2 py-1.5 mt-2 border border-gray-100"
-                                        >
-                                            <span class="text-[10px] text-gray-500 flex items-center gap-1">
-                                                <n-icon size="12" class="text-amber-500"><AlertCircleOutline /></n-icon>
-                                                Cargar interés moratorio
-                                            </span>
-                                            <n-switch
-                                                :value="inst.apply_interest !== false"
-                                                size="small"
-                                                :loading="togglingInterestId === inst.id"
-                                                @update:value="toggleApplyInterest(inst, $event)"
-                                            />
-                                        </div>
-
-                                        <!-- Pago real -->
-                                        <template v-if="inst.payment">
-                                            <div class="flex justify-between text-emerald-600">
-                                                <span>Pagado:</span>
-                                                <span>{{ formatCurrency(inst.payment.amount) }} — {{ formatDate(inst.payment.date) }}</span>
+                                <!-- Tarjeta de la cuota -->
+                                <div class="flex-1 min-w-0 rounded-xl border p-3 sm:px-4 sm:py-3.5"
+                                    :class="isNextPending(inst) ? 'border-blue-200 bg-blue-50/60' : 'border-gray-200 bg-white'">
+                                    <!-- MODO EDICIÓN (requiere payments.edit) -->
+                                    <template v-if="editingInstallmentId === inst.id && hasPermission('payments.edit')">
+                                        <div class="space-y-2 text-sm">
+                                            <div class="flex items-center gap-2">
+                                                <span class="text-gray-500 w-24">Fecha:</span>
+                                                <n-date-picker
+                                                    v-model:value="editingInstallmentData.projected_date"
+                                                    type="date"
+                                                    size="small"
+                                                    class="w-36"
+                                                />
                                             </div>
-                                            <div v-if="inst.payment.interest > 0" class="flex justify-between text-amber-600 text-xs">
-                                                <span>De los cuales, interés (no descuenta saldo):</span>
-                                                <span>{{ formatCurrency(inst.payment.interest) }}</span>
+                                            <div class="flex items-center gap-2">
+                                                <span class="text-gray-500 w-24">Monto:</span>
+                                                <n-input-number
+                                                    v-model:value="editingInstallmentData.amount"
+                                                    :min="0"
+                                                    :precision="2"
+                                                    size="tiny"
+                                                    class="w-32"
+                                                >
+                                                    <template #prefix>$</template>
+                                                </n-input-number>
                                             </div>
-                                            <div class="text-xs" :class="inst.status === 'on_time' ? 'text-emerald-500' : inst.status === 'late' ? 'text-amber-500' : 'text-red-500'">
-                                                {{ inst.payment.days_diff }} día(s) {{ inst.payment.days_diff >= 0 ? 'después' : 'antes' }} de la fecha proyectada
+                                            <div class="flex items-center gap-2">
+                                                <span class="text-gray-500 w-24">Descripción:</span>
+                                                <n-input
+                                                    v-model:value="editingInstallmentData.label"
+                                                    size="tiny"
+                                                    class="flex-1"
+                                                    placeholder="Ej: Segunda quincena de julio"
+                                                    :maxlength="255"
+                                                />
                                             </div>
-                                            <!-- Eliminar pago (igual que en la tabla de Pagos Realizados) -->
-                                            <div
-                                                v-if="hasPermission('payments.delete') || hasPermission('payments.edit')"
-                                                class="flex items-center justify-end gap-1 mt-1.5"
-                                            >
-                                                <PermissionTooltip permission="payments.delete" placement="top" :size="10" />
-                                                <n-button size="tiny" quaternary type="error" @click="openDeletePayment(inst.payment)">
-                                                    <template #icon><n-icon><TrashOutline /></n-icon></template>
-                                                    Eliminar pago
+                                            <div class="flex items-center gap-1 mt-2">
+                                                <n-button size="tiny" type="primary" @click="saveInstallment" :loading="isSavingInstallment">
+                                                    <template #icon><n-icon><SaveOutline /></n-icon></template> Guardar
+                                                </n-button>
+                                                <n-button size="tiny" @click="cancelEditInstallment">
+                                                    <template #icon><n-icon><CloseOutline /></n-icon></template> Cancelar
                                                 </n-button>
                                             </div>
-                                        </template>
-                                        <template v-else>
-                                            <div class="text-xs" :class="inst.status === 'defaulted' ? 'text-red-500 font-bold' : inst.status === 'late' ? 'text-amber-500' : 'text-gray-400'">
-                                                <template v-if="isNextPending(inst)">
-                                                    Sin pago registrado
-                                                    <span v-if="inst.days_since_projected > 0">— {{ inst.days_since_projected }} día(s) de retraso</span>
-                                                </template>
-                                                <template v-else-if="inst.status === 'upcoming'">
-                                                    Próxima cuota — aún no vence
+                                        </div>
+                                    </template>
+
+                                    <!-- MODO VISUALIZACIÓN -->
+                                    <template v-else>
+                                        <div class="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-5">
+                                            <!-- Info de la cuota -->
+                                            <div class="flex-1 min-w-0">
+                                                <div class="flex items-center gap-2 flex-wrap">
+                                                    <span class="text-sm font-bold text-gray-900">{{ inst.label }}</span>
+                                                    <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                                                        :class="installmentBadgeClass(inst)">
+                                                        {{ inst.payment || inst.status === 'paid' || inst.status === 'on_time' ? 'Pagado' : inst.status_label }}
+                                                    </span>
+                                                    <PermissionTooltip permission="payments.edit" placement="top" :size="10" />
+                                                    <n-button
+                                                        v-if="!inst.payment && inst.status !== 'paid' && inst.status !== 'on_time' && hasPermission('payments.edit')"
+                                                        size="tiny" text type="primary"
+                                                        @click="startEditInstallment(inst)"
+                                                    >
+                                                        <template #icon><n-icon size="14"><PencilOutline /></n-icon></template>
+                                                    </n-button>
+                                                    <n-button
+                                                        v-if="selectedOrder.payment_method === 'Personalizado' && !inst.payment && inst.status !== 'paid' && inst.status !== 'on_time' && hasPermission('payments.edit')"
+                                                        size="tiny" text type="error"
+                                                        @click="handleDeleteInstallment(inst)"
+                                                    >
+                                                        <template #icon><n-icon size="14"><TrashOutline /></n-icon></template>
+                                                    </n-button>
+                                                </div>
+
+                                                <!-- Subtítulo de estatus / pago -->
+                                                <template v-if="inst.payment">
+                                                    <div class="text-xs text-emerald-600 mt-1">
+                                                        Pagado: {{ formatCurrency(inst.payment.amount) }} — {{ formatDate(inst.payment.date) }}
+                                                    </div>
+                                                    <div v-if="inst.payment.interest > 0" class="text-[11px] text-amber-600 mt-0.5">
+                                                        Incluye {{ formatCurrency(inst.payment.interest) }} de interés (no descuenta saldo)
+                                                    </div>
+                                                    <div class="text-[11px] mt-0.5" :class="inst.status === 'on_time' ? 'text-emerald-500' : inst.status === 'late' ? 'text-amber-500' : 'text-red-500'">
+                                                        {{ inst.payment.days_diff }} día(s) {{ inst.payment.days_diff >= 0 ? 'después' : 'antes' }} de la fecha proyectada
+                                                    </div>
                                                 </template>
                                                 <template v-else>
-                                                    Pendiente
+                                                    <div class="text-xs mt-1" :class="inst.status === 'defaulted' ? 'text-red-500 font-bold' : inst.status === 'late' ? 'text-amber-600' : 'text-gray-500'">
+                                                        <template v-if="isNextPending(inst)">
+                                                            Sin pago registrado
+                                                            <span v-if="inst.days_since_projected > 0">— {{ inst.days_since_projected }} día(s) de retraso</span>
+                                                        </template>
+                                                        <template v-else-if="inst.status === 'upcoming'">
+                                                            Próxima cuota — aún no vence
+                                                        </template>
+                                                        <template v-else>
+                                                            Pendiente
+                                                        </template>
+                                                    </div>
                                                 </template>
                                             </div>
-                                            <!-- Botones de acción solo para la siguiente cuota pendiente -->
-                                            <div v-if="isNextPending(inst)" class="flex gap-1 mt-1 flex-wrap">
-                                                <PermissionTooltip permission="collection.create" placement="top" :size="10" />
-                                                <n-button
-                                                    v-if="hasPermission('collection.create')"
-                                                    size="tiny" quaternary type="primary"
-                                                    @click="openPaymentForInstallment(inst)"
-                                                >
-                                                    <template #icon><n-icon><WalletOutline /></n-icon></template>
-                                                    Pagar con comprobante
-                                                </n-button>
-                                                <n-button
-                                                    v-if="inst.status === 'late' || inst.status === 'defaulted'"
-                                                    size="tiny" quaternary type="warning"
-                                                    @click="openReminderModal(inst)"
-                                                >
-                                                    <template #icon><n-icon><SendOutline /></n-icon></template>
-                                                    Recordar
-                                                </n-button>
+
+                                            <!-- Datos y acciones -->
+                                            <div class="flex items-center justify-between sm:justify-start gap-4 sm:gap-6 flex-wrap lg:flex-nowrap flex-shrink-0">
+                                                <div>
+                                                    <div class="text-[11px] text-gray-500 mb-0.5">Fecha proyectada</div>
+                                                    <div class="text-sm font-bold text-gray-900 whitespace-nowrap">{{ formatDate(inst.projected_date) }}</div>
+                                                </div>
+                                                <div>
+                                                    <div class="text-[11px] text-gray-500 mb-0.5">Monto</div>
+                                                    <div class="text-sm font-bold text-gray-900 whitespace-nowrap">{{ formatCurrency(inst.amount) }}</div>
+                                                    <div v-if="inst.interest > 0" class="text-[10px] text-red-500 font-semibold mt-0.5 whitespace-nowrap"
+                                                        :title="(inst.interest_days || inst.days_late || 0) + ' día(s) · 10% mensual compuesto diario'">
+                                                        + {{ formatCurrency(inst.interest) }} interés
+                                                    </div>
+                                                    <div v-if="inst.interest > 0" class="text-[10px] text-red-600 font-bold mt-0.5 whitespace-nowrap">
+                                                        Total: {{ formatCurrency(inst.total_with_interest) }}
+                                                    </div>
+                                                </div>
+
+                                                <!-- Toggle de interés moratorio (cuotas sin pago) -->
+                                                <div v-if="!inst.payment && inst.status !== 'paid' && inst.status !== 'on_time'" class="flex flex-col">
+                                                    <div class="text-[11px] text-gray-500 mb-1">Cargar interés moratorio</div>
+                                                    <n-switch
+                                                        v-if="hasPermission('payments.edit')"
+                                                        :value="inst.apply_interest !== false"
+                                                        size="small"
+                                                        :loading="togglingInterestId === inst.id"
+                                                        @update:value="toggleApplyInterest(inst, $event)"
+                                                    />
+                                                    <span v-else class="text-xs text-gray-500">{{ inst.apply_interest !== false ? 'Sí' : 'No' }}</span>
+                                                </div>
+
+                                                <!-- Acciones -->
+                                                <div class="flex items-center gap-1.5">
+                                                    <template v-if="!inst.payment && isNextPending(inst)">
+                                                        <PermissionTooltip permission="collection.create" placement="top" :size="10" />
+                                                        <n-button
+                                                            v-if="hasPermission('collection.create')"
+                                                            type="primary" size="small"
+                                                            @click="openPaymentForInstallment(inst)"
+                                                        >
+                                                            <template #icon><n-icon><WalletOutline /></n-icon></template>
+                                                            Pagar con comprobante
+                                                        </n-button>
+                                                        <n-button
+                                                            v-if="inst.status === 'late' || inst.status === 'defaulted'"
+                                                            size="small" quaternary type="warning"
+                                                            @click="openReminderModal(inst)"
+                                                        >
+                                                            <template #icon><n-icon><SendOutline /></n-icon></template>
+                                                            Recordar
+                                                        </n-button>
+                                                    </template>
+                                                    <template v-else-if="inst.payment && (hasPermission('payments.delete') || hasPermission('payments.edit'))">
+                                                        <PermissionTooltip permission="payments.delete" placement="top" :size="10" />
+                                                        <n-button size="small" quaternary type="error" @click="openDeletePayment(inst.payment)">
+                                                            <template #icon><n-icon><TrashOutline /></n-icon></template>
+                                                            Eliminar pago
+                                                        </n-button>
+                                                    </template>
+                                                    <span v-else-if="!inst.payment && inst.apply_interest === false && (inst.status === 'late' || inst.status === 'defaulted')" class="text-[10px] text-gray-400">
+                                                        Interés desactivado
+                                                    </span>
+                                                </div>
                                             </div>
-                                        </template>
-                                    </div>
-                                </template>
-                            </n-timeline-item>
-                        </n-timeline>
-                    </div>
-
-                    <!-- Resumen colapsado -->
-                    <div v-else-if="projectionData?.installments?.length && !planExpanded" class="bg-white rounded-xl border-2 border-green-300 p-3 text-xs text-gray-500 cursor-pointer" @click="planExpanded = true">
-                        <span class="font-medium text-gray-700">{{ projectionData.installments.length }} cuota(s)</span> —
-                        Clic para desplegar el plan completo
-                    </div>
-
-                    <!-- Pagos no emparejados -->
-                    <n-alert v-if="projectionData?.unmatched_payments?.length" type="warning" :bordered="false" class="mt-3">
-                        <template #header>Pagos adicionales no programados</template>
-                        <div v-for="up in projectionData.unmatched_payments" :key="up.id" class="text-xs mt-1">
-                            {{ formatCurrency(up.amount) }} — {{ formatDate(up.date) }} ({{ up.method }})
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
                         </div>
-                    </n-alert>
-                </div>
 
-                <n-divider />
-
-                <!-- PAGOS REALIZADOS (TABLA) -->
-                <div>
-                    <h4 class="text-sm font-bold text-gray-700 flex items-center gap-2 mb-3">
-                        <n-icon><WalletOutline /></n-icon>
-                        Pagos Realizados
-                    </h4>
-
-                    <div class="flex justify-between items-center mb-2 bg-gray-50 p-2 rounded-lg border border-gray-100">
-                        <span class="text-xs text-gray-500">Total pagado (abonos):</span>
-                        <span class="font-bold text-emerald-600">{{ formatCurrency(orderTotalPaid) }}</span>
-                    </div>
-                    <div v-if="orderInterestCollected > 0" class="flex justify-between items-center mb-2 bg-amber-50 p-2 rounded-lg border border-amber-100">
-                        <span class="text-xs text-amber-700 font-medium">Intereses cobrados (no descuentan saldo):</span>
-                        <span class="font-bold text-amber-700">{{ formatCurrency(orderInterestCollected) }}</span>
-                    </div>
-
-                    <div class="-mx-2 sm:mx-0 overflow-x-auto">
-                        <div class="min-w-[400px] sm:min-w-full">
-                            <n-data-table
-                                v-if="orderPayments.length"
-                                :columns="paymentColumns"
-                                :data="orderPayments"
-                                :bordered="false"
-                                size="small"
-                                :pagination="{ pageSize: 10 }"
-                            />
-                            <n-empty v-else description="Sin pagos registrados para esta orden" class="py-4" />
-                        </div>
+                        <!-- Pagos no emparejados -->
+                        <n-alert v-if="projectionData?.unmatched_payments?.length" type="warning" :bordered="false" class="mt-4">
+                            <template #header>Pagos adicionales no programados</template>
+                            <div v-for="up in projectionData.unmatched_payments" :key="up.id" class="text-xs mt-1">
+                                {{ formatCurrency(up.amount) }} — {{ formatDate(up.date) }} ({{ up.method }})
+                            </div>
+                        </n-alert>
                     </div>
                 </div>
             </template>
+        </template>
+        </div>
+
+        <template v-if="orderOptions.length && !loadingProjection && selectedOrder">
+            <!-- PAGOS REALIZADOS (TABLA) -->
+            <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-5">
+                <div class="flex items-center justify-between gap-2 mb-3 flex-wrap">
+                    <h4 class="text-sm sm:text-base font-bold text-gray-900">Pagos Realizados</h4>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span v-if="orderInterestCollected > 0"
+                            class="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-[11px] font-semibold text-amber-700">
+                            Intereses cobrados: {{ formatCurrency(orderInterestCollected) }}
+                        </span>
+                        <span class="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700">
+                            Total pagado: {{ formatCurrency(orderTotalPaid) }}
+                        </span>
+                    </div>
+                </div>
+
+                <div class="-mx-2 sm:mx-0 overflow-x-auto">
+                    <div class="min-w-[500px] sm:min-w-full">
+                        <n-data-table
+                            v-if="orderPayments.length"
+                            :columns="paymentColumns"
+                            :data="orderPayments"
+                            :bordered="false"
+                            size="small"
+                            :pagination="{ pageSize: 10 }"
+                        />
+                        <n-empty v-else description="Sin pagos registrados para esta orden" class="py-4" />
+                    </div>
+                </div>
+            </div>
         </template>
 
         <!-- MODAL DE RECORDATORIO (solo próxima cuota pendiente) -->

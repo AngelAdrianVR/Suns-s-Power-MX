@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Client;
 use App\Models\PaymentInstallment;
+use App\Models\PaymentReception;
 use App\Models\PortalPayment;
 use App\Models\PurchaseOrder;
 use App\Models\ServiceOrder;
@@ -283,6 +284,18 @@ class DashboardController extends Controller
                 ->values();
         }
 
+        // 8. Pagos en efectivo pendientes por confirmar (solo pendientes en el Dashboard)
+        $receptionRelations = ['client.contacts', 'serviceOrder', 'receivedBy', 'signatures.user'];
+        $paymentReceptions = PaymentReception::query()
+            ->where('branch_id', $branchId)
+            ->where('status', '!=', PaymentReception::STATUS_CONFIRMED)
+            ->with($receptionRelations)
+            ->orderByDesc('created_at')
+            ->limit(20)
+            ->get()
+            ->map(fn (PaymentReception $reception) => $reception->presentFor($request->user()))
+            ->values();
+
         return Inertia::render('Dashboard/Index', [
             'pendingServiceOrders' => $pendingServiceOrders,
             'lowStockProducts' => $lowStockProducts,
@@ -297,6 +310,7 @@ class DashboardController extends Controller
             'filterServiceOrders' => $filterServiceOrders,
             'upcomingPayments' => $upcomingPayments,
             'pendingPortalPayments' => $pendingPortalPayments,
+            'paymentReceptions' => $paymentReceptions,
         ]);
     }
 

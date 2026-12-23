@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 use App\Models\Branch; // Asegúrate de importar tu modelo Branch
+use App\Models\PaymentReception;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -37,6 +38,26 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $user = $request->user();
+
+        // Alertas del sidenav: pagos en efectivo que requieren la firma del rol del usuario logueado.
+        $paymentReceptionAlerts = null;
+        if ($user) {
+            $canViewConfirmations = $user->canAccessPaymentConfirmations();
+            $branchId = $request->session()->get('current_branch_id') ?? $user->branch_id;
+
+            $paymentReceptionAlerts = [
+                'can_view' => $canViewConfirmations,
+                'pending_for_me' => $user->hasPaymentConfirmationRole()
+                    ? PaymentReception::countPendingForUser($user)
+                    : 0,
+                'pending_total' => $canViewConfirmations
+                    ? PaymentReception::query()
+                        ->where('branch_id', $branchId)
+                        ->where('status', '!=', PaymentReception::STATUS_CONFIRMED)
+                        ->count()
+                    : 0,
+            ];
+        }
 
         return [
             ...parent::share($request),
@@ -81,6 +102,8 @@ class HandleInertiaRequests extends Middleware
             'attendance_widget' => $user && $user->can('attendance.clock')
                 ? app(\App\Services\AttendanceService::class)->widget($user)
                 : null,
+
+            'payment_reception_alerts' => $paymentReceptionAlerts,
         ];
     }
 }

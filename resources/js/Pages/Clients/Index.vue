@@ -1,13 +1,12 @@
 <script setup>
-import { ref, watch, h, onMounted } from 'vue';
+import { ref, watch, h } from 'vue';
 import { usePermissions } from '@/Composables/usePermissions'; 
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import PaymentModal from '@/Components/MyComponents/PaymentModal.vue';
-import ClientDebtTab from './Components/ClientDebtTab.vue'; 
 import { 
     NButton, NDataTable, NInput, NSpace, NTag, NAvatar, NIcon, NEmpty, NPagination, createDiscreteApi, NTooltip,
-    NTabs, NTabPane, NBadge, NSelect
+    NSelect
 } from 'naive-ui';
 import { 
     SearchOutline, AddOutline, EyeOutline, CreateOutline, TrashOutline, 
@@ -98,27 +97,6 @@ const confirmDelete = (client) => {
 const formatCurrency = (amount) => {
     return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(amount);
 };
-
-// --- Sincronizar pestaña activa con la URL ---
-const currentTab = ref('list');
-
-onMounted(() => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const tab = urlParams.get('tab');
-    if (tab) {
-        currentTab.value = tab;
-    }
-});
-
-watch(currentTab, (newTab) => {
-    const url = new URL(window.location.href);
-    if (newTab === 'list') {
-        url.searchParams.delete('tab');
-    } else {
-        url.searchParams.set('tab', newTab);
-    }
-    window.history.replaceState({}, '', url);
-});
 
 // --- Configuración de Columnas ---
 const createColumns = () => [
@@ -289,7 +267,13 @@ const rowProps = (row) => ({
                     </h2>
                     <p class="text-sm text-gray-500 mt-1">Gestión de expedientes y estado de cuenta por sucursal</p>
                 </div>
-                <div class="flex items-center gap-3">
+                <div class="flex items-center gap-3 flex-wrap">
+                    <Link v-if="hasPermission('collection.clients_debt')" :href="route('clients.debt.index')">
+                        <n-button secondary round size="large">
+                            <template #icon><n-icon><DocumentTextOutline /></n-icon></template>
+                            Ver cartera de deuda
+                        </n-button>
+                    </Link>
                     <PermissionTooltip permission="clients.create" placement="bottom" :size="14" />
                     <Link v-if="hasPermission('clients.create')" :href="route('clients.create')">
                         <n-button type="primary" round size="large" class="shadow-md hover:shadow-lg transition-shadow duration-300">
@@ -304,18 +288,7 @@ const rowProps = (row) => ({
         <div class="py-8 min-h-screen">
             <div class="max-w-[90rem] mx-auto sm:px-6 lg:px-8">
 
-                <!-- PESTAÑAS -->
-                <n-tabs type="line" animated v-model:value="currentTab" class="custom-tabs">
-
-                    <!-- Pestaña 1: Listado de Clientes -->
-                    <n-tab-pane name="list" tab="Clientes">
-                        <template #tab>
-                            <div class="flex items-center gap-1.5">
-                                <n-icon size="18"><PersonOutline /></n-icon>
-                                <span>Clientes</span>
-                            </div>
-                        </template>
-
+                <!-- Listado de Clientes -->
                         <!-- Barra de Filtros -->
                         <div class="mb-6 px-4 sm:px-0 flex flex-col md:flex-row gap-4 justify-between items-start md:items-center">
                             <div class="flex flex-col md:flex-row flex-wrap gap-3 w-full md:w-auto flex-grow max-w-xl">
@@ -457,22 +430,6 @@ const rowProps = (row) => ({
                                 <n-pagination simple :page="clients.current_page" :page-count="clients.last_page" :on-update:page="handlePageChange" />
                             </div>
                         </div>
-                    </n-tab-pane>
-
-                    <!-- Pestaña 2: Cartera de Deuda -->
-                    <n-tab-pane v-if="hasPermission('collection.clients_debt')" name="debt">
-                        <template #tab>
-                            <div class="flex items-center gap-1.5">
-                                <n-icon size="18"><DocumentTextOutline /></n-icon>
-                                <span>Cartera de Deuda</span>
-                                <PermissionTooltip permission="collection.clients_debt" placement="top" :size="11" />
-                            </div>
-                        </template>
-                        <ClientDebtTab />
-                    </n-tab-pane>
-
-                </n-tabs>
-
             </div>
         </div>
 

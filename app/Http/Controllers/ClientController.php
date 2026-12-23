@@ -819,6 +819,21 @@ class ClientController extends Controller
     }
 
     /**
+     * Cobranza: vista interactiva de Cartera de Deuda.
+     * (Antes era una pestaña dentro del índice de clientes; conserva los mismos permisos).
+     */
+    public function debtIndex(Request $request)
+    {
+        abort_unless(
+            $request->user() && $request->user()->can('collection.clients_debt'),
+            403,
+            'No tienes permiso para ver la cartera de deuda.'
+        );
+
+        return Inertia::render('Clients/DebtIndex');
+    }
+
+    /**
      * Reporte de Cartera de Deuda - Vista imprimible.
      */
     public function debtReport()
