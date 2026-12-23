@@ -46,6 +46,7 @@ watch(isSidebarVisible, (newValue) => {
 // --- DATA INERTIA ---
 const user = computed(() => page.props.auth.user);
 const notifications = computed(() => page.props.notifications || []);
+const paymentReceptionAlertsCount = computed(() => Number(page.props.payment_reception_alerts?.pending_for_me || 0));
 
 // --- LOGICA SUCURSALES ---
 const currentBranchId = computed(() => page.props.auth.current_branch || page.props.auth.user?.branch_id);
@@ -124,8 +125,14 @@ const themeOverrides = {
                         <header class="hidden lg:flex items-center justify-between px-8 py-3 bg-transparent z-10 gap-4">
                             
                             <!-- Botón para colapsar/mostrar SideNav -->
-                            <n-button quaternary circle @click="isSidebarVisible = !isSidebarVisible" class="text-gray-500 hover:bg-white hover:shadow-sm transition-all">
+                            <n-button quaternary circle @click="isSidebarVisible = !isSidebarVisible" class="text-gray-500 hover:bg-white hover:shadow-sm transition-all relative">
                                 <n-icon size="24" :component="MenuOutline" />
+                                <span
+                                    v-if="!isSidebarVisible && paymentReceptionAlertsCount > 0"
+                                    class="absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-bold shadow-sm"
+                                >
+                                    {{ paymentReceptionAlertsCount }}
+                                </span>
                             </n-button>
 
                             <div class="flex items-center gap-3">
@@ -181,7 +188,13 @@ const themeOverrides = {
 
                                 <NotificationsDropdown :notifications="notifications" />
 
-                                <button @click="showMobileMenu = true" class="p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors">
+                                <button @click="showMobileMenu = true" class="relative p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors">
+                                    <span
+                                        v-if="paymentReceptionAlertsCount > 0"
+                                        class="absolute -top-0.5 -right-0.5 z-10 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-bold shadow-sm"
+                                    >
+                                        {{ paymentReceptionAlertsCount }}
+                                    </span>
                                     <div class="relative">
                                         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />

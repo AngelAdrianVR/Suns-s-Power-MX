@@ -45,20 +45,34 @@
                                     <span class="mr-2.5 transition-colors" :class="item.isOpen ? 'text-gray-600' : 'text-gray-400 group-hover:text-gray-600'" v-html="item.icon"></span>
                                     <span class="truncate">{{ item.label }}</span>
                                 </div>
-                                <n-icon size="14" class="text-gray-400 transition-transform duration-300" :class="{'rotate-90': item.isOpen}">
-                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M13.1717 12.0007L8.22192 7.05093L9.63614 5.63672L16.0001 12.0007L9.63614 18.3646L8.22192 16.9504L13.1717 12.0007Z"></path></svg>
-                                </n-icon>
+                                <div class="flex items-center gap-1.5 flex-shrink-0">
+                                    <span
+                                        v-if="item.alertCount > 0"
+                                        class="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full bg-red-500 text-white text-[10px] font-bold shadow-sm"
+                                    >
+                                        {{ item.alertCount }}
+                                    </span>
+                                    <n-icon size="14" class="text-gray-400 transition-transform duration-300" :class="{'rotate-90': item.isOpen}">
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M13.1717 12.0007L8.22192 7.05093L9.63614 5.63672L16.0001 12.0007L9.63614 18.3646L8.22192 16.9504L13.1717 12.0007Z"></path></svg>
+                                    </n-icon>
+                                </div>
                             </button>
 
                             <!-- Submenú -->
                             <div v-show="item.isOpen" class="pl-3 pr-1 space-y-0.5 overflow-hidden">
                                 <Link v-for="(subItem, subIndex) in item.children" :key="subIndex" 
                                     :href="route(subItem.route)"
-                                    class="flex items-center px-3 py-2 text-[11px] font-medium rounded-lg transition-colors border-l-2 ml-2"
+                                    class="flex items-center justify-between gap-2 px-3 py-2 text-[11px] font-medium rounded-lg transition-colors border-l-2 ml-2"
                                     :class="subItem.active 
                                         ? 'border-blue-500 bg-blue-50/50 text-blue-700' 
                                         : 'border-transparent text-gray-400 hover:text-gray-700 hover:border-gray-200'">
-                                    {{ subItem.label }}
+                                    <span class="truncate">{{ subItem.label }}</span>
+                                    <span
+                                        v-if="subItem.badge > 0"
+                                        class="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-bold shadow-sm flex-shrink-0"
+                                    >
+                                        {{ subItem.badge }}
+                                    </span>
                                 </Link>
                             </div>
                         </div>
@@ -127,6 +141,11 @@ export default {
             const isAdmin = (this.$page.props.auth.roles || [])
                 .map((role) => role.toLowerCase())
                 .some((role) => ['admin', 'administrador', 'super admin', 'gerente'].includes(role));
+            const receptionAlerts = this.$page.props.payment_reception_alerts || {};
+            const pendingForMe = Number(receptionAlerts.pending_for_me || 0);
+            const canViewConfirmations = Boolean(receptionAlerts.can_view)
+                || hasPermission('collection.clients_debt')
+                || hasPermission('collection.create');
 
             const icons = {
                 dashboard: '<svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>',
@@ -136,6 +155,7 @@ export default {
                 orders: '<svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" /></svg>',
                 purchases: '<svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" /></svg>',
                 clients: '<svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>',
+                cobranza: '<svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>',
                 users: '<svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>',
                 hr: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" class="size-5"><path stroke-linecap="round" stroke-linejoin="round" d="M15 9h3.75M15 12h3.75M15 15h3.75M4.5 19.5h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5zm6-10.125a1.875 1.875 0 11-3.75 0 1.875 1.875 0 013.75 0zm1.294 6.336a6.721 6.721 0 01-3.17.789 6.721 6.721 0 01-3.168-.789 3.376 3.376 0 016.338 0z" /></svg>',
                 tickets: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 6v.75m0 3v.75m0 3v.75m0 3V18m-9-5.25h5.25M7.5 15h3M3.375 5.25c-.621 0-1.125.504-1.125 1.125v3.026a2.999 2.999 0 0 1 0 5.198v3.026c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-3.026a2.999 2.999 0 0 1 0-5.198V6.375c0-.621-.504-1.125-1.125-1.125H3.375Z" /></svg>',
@@ -251,6 +271,29 @@ export default {
                     ]
                 },
                 {
+                    label: 'Cobranza',
+                    icon: icons.cobranza,
+                    route: 'clients.debt.index',
+                    active: current('clients.debt.*') || current('clients.debt-report') || current('payment-receptions.*'),
+                    show: hasPermission('collection.clients_debt') || canViewConfirmations,
+                    alertCount: pendingForMe,
+                    children: [
+                        {
+                            label: 'Cartera de deuda',
+                            route: 'clients.debt.index',
+                            active: current('clients.debt.*') || current('clients.debt-report'),
+                            show: hasPermission('collection.clients_debt'),
+                        },
+                        {
+                            label: 'Confirmación de pagos',
+                            route: 'payment-receptions.index',
+                            active: current('payment-receptions.*'),
+                            show: canViewConfirmations,
+                            badge: pendingForMe,
+                        }
+                    ]
+                },
+                {
                     label: 'Contratos',
                     icon: icons.dashboard,
                     route: 'dashboard', 
@@ -337,7 +380,9 @@ export default {
                         return {
                             ...item,
                             children: visibleChildren,
-                            isOpen: this.openMenus[item.label] !== undefined ? this.openMenus[item.label] : isActiveGroup
+                            isOpen: this.openMenus[item.label] !== undefined
+                                ? this.openMenus[item.label]
+                                : (isActiveGroup || Number(item.alertCount || 0) > 0)
                         };
                     }
                     return item;

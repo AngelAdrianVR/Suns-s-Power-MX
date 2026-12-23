@@ -10,7 +10,7 @@ import {
 } from 'naive-ui';
 import {
     ArrowForwardOutline, RefreshOutline, CalendarOutline, GridOutline,
-    ChevronBackOutline, ChevronForwardOutline, CubeOutline,
+    ChevronBackOutline, ChevronForwardOutline, CubeOutline, CashOutline,
 } from '@vicons/ionicons5';
 import { format, parseISO, addDays } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -22,6 +22,8 @@ import PurchaseOrdersWidget from './Partials/PurchaseOrdersWidget.vue';
 import ClientBalancesWidget from './Partials/ClientBalancesWidget.vue';
 import PaymentRemindersWidget from './Partials/PaymentRemindersWidget.vue';
 import PortalPaymentsWidget from './Partials/PortalPaymentsWidget.vue';
+import PaymentReceptionsWidget from './Partials/PaymentReceptionsWidget.vue';
+import PaymentReceptionModal from '@/Components/MyComponents/PaymentReceptionModal.vue';
 
 // Componente para mostrar permisos requeridos
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
@@ -44,12 +46,25 @@ const props = defineProps({
     filterServiceOrders: Array,
     upcomingPayments: Array,
     pendingPortalPayments: Array,
+    paymentReceptions: { type: Array, default: () => [] },
 });
 
 const { hasPermission, canViewGlobalMoneyTotals } = usePermissions();
 const { notification } = createDiscreteApi(['notification']);
 const page = usePage();
 const currentUserId = computed(() => page.props.auth?.user?.id ?? null);
+
+// ==========================================
+// REGISTRO DE PAGOS EN EFECTIVO CON CONFIRMACIÓN
+// ==========================================
+const showPaymentReceptionModal = ref(false);
+
+const handlePaymentReceptionChanged = () => {
+    router.reload({
+        preserveScroll: true,
+        preserveState: true,
+    });
+};
 
 // ==========================================
 // FILTROS DE TAREAS (SOLO ADMINISTRADORES)
@@ -500,6 +515,20 @@ const formatCurrency = (value) => {
         <div class="py-12 min-h-screen">
             <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
                 
+                <!-- Acción: registrar pago en efectivo -->
+                <div class="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
+                    <div>
+                        <h3 class="text-lg font-bold text-gray-800">Resumen Operativo</h3>
+                        <p class="text-xs text-gray-500">
+                            Registra cobros en efectivo con firma digital y da seguimiento a su confirmación.
+                        </p>
+                    </div>
+                    <n-button type="primary" round @click="showPaymentReceptionModal = true">
+                        <template #icon><n-icon><CashOutline /></n-icon></template>
+                        Registrar pago
+                    </n-button>
+                </div>
+
                 <!-- Sección de KPIs Superiores -->
                 <div class="mb-8 grid grid-cols-1 md:grid-cols-3 gap-6">
                     <div class="bg-white overflow-hidden shadow-sm sm:rounded-2xl p-6 transition-transform hover:scale-[1.01]">
@@ -525,6 +554,14 @@ const formatCurrency = (value) => {
                         <n-statistic label="Ventas del Mes" :value="formatCurrency(kpis.monthly_sales)">
                         </n-statistic>
                     </div>
+                </div>
+
+                <!-- WIDGET: CONFIRMACIÓN DE PAGOS EN EFECTIVO -->
+                <div class="mb-8">
+                    <PaymentReceptionsWidget
+                        :receptions="paymentReceptions"
+                        @changed="handlePaymentReceptionChanged"
+                    />
                 </div>
 
                 <!-- SECCIÓN: PLAN DE TAREAS (VISTA DÍA / SEMANA) -->
@@ -821,6 +858,12 @@ const formatCurrency = (value) => {
             :task="selectedTask"
             :initial-tab="detailInitialTab"
             @edit="redirectToPms" 
+        />
+
+        <!-- Modal: Registrar pago en efectivo -->
+        <PaymentReceptionModal
+            v-model:show="showPaymentReceptionModal"
+            @created="handlePaymentReceptionChanged"
         />
 
     </AppLayout>

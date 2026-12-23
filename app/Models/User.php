@@ -116,6 +116,134 @@ class User extends Authenticatable implements HasMedia
         return $this->checkPermissionTo('collection.view_global_totals');
     }
 
+    /**
+     * Normaliza el nombre de un rol (minúsculas y sin acentos) para comparaciones flexibles.
+     */
+    private function normalizedRoleNames(): array
+    {
+        return $this->getRoleNames()
+            ->map(fn ($role) => str_replace(
+                ['á', 'é', 'í', 'ó', 'ú', 'ü'],
+                ['a', 'e', 'i', 'o', 'u', 'u'],
+                mb_strtolower(trim((string) $role))
+            ))
+            ->filter()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Puesto del colaborador para el flujo de recepción de pagos en efectivo.
+     */
+    public function jobPositionLabel(): string
+    {
+        foreach ($this->normalizedRoleNames() as $role) {
+            if (str_contains($role, 'director') && str_contains($role, 'general')) {
+                return 'Director General';
+            }
+            if (str_contains($role, 'gerente') && str_contains($role, 'comercial')) {
+                return 'Gerente Comercial';
+            }
+            if (str_contains($role, 'gerente') && str_contains($role, 'operaciones')) {
+                return 'Gerente de Operaciones';
+            }
+            if (str_contains($role, 'asesor')) {
+                return 'Asesor Comercial';
+            }
+            if (str_contains($role, 'comisionista')) {
+                return 'Comisionista';
+            }
+            if (str_contains($role, 'ingeniero')) {
+                return 'Ingeniero responsable';
+            }
+            if (str_contains($role, 'tecnico')) {
+                return 'Técnico instalador';
+            }
+            if (str_contains($role, 'almacenista')) {
+                return 'Almacenista';
+            }
+            if (str_contains($role, 'ejecutivo')) {
+                return 'Ejecutivo de atención al cliente';
+            }
+        }
+
+        return $this->getRoleNames()->first() ?: 'Colaborador';
+    }
+
+    /**
+     * Rol Gerente Comercial: firma la confirmación de Gerencia y verifica el monto.
+     */
+    public function isGerenteComercial(): bool
+    {
+        foreach ($this->normalizedRoleNames() as $role) {
+            if (str_contains($role, 'gerente') && str_contains($role, 'comercial')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Rol Gerente de Operaciones: firma la confirmación de Gerencia y verifica el monto.
+     */
+    public function isGerenteOperaciones(): bool
+    {
+        foreach ($this->normalizedRoleNames() as $role) {
+            if (str_contains($role, 'gerente') && str_contains($role, 'operaciones')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Rol Director General: resuelve irregularidades y confirma el recibido al final del flujo.
+     */
+    public function isDirectorGeneral(): bool
+    {
+        foreach ($this->normalizedRoleNames() as $role) {
+            if (str_contains($role, 'director') && str_contains($role, 'general')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function hasPaymentConfirmationRole(): bool
+    {
+        return $this->isGerenteComercial() || $this->isGerenteOperaciones() || $this->isDirectorGeneral();
+    }
+
+    /**
+     * Gerencia: puede firmar la confirmación de Gerencia (Comercial u Operaciones).
+     */
+    public function isPaymentManager(): bool
+    {
+        return $this->isGerenteComercial() || $this->isGerenteOperaciones();
+    }
+
+    /**
+     * Dirección: solo Director General resuelve irregularidades y confirma el recibido.
+     */
+    public function isPaymentApprover(): bool
+    {
+        return $this->isDirectorGeneral();
+    }
+
+    /**
+     * Acceso a la sección "Confirmación de pagos" (Cobranza).
+     */
+    public function canAccessPaymentConfirmations(): bool
+    {
+        return $this->hasRole('Admin')
+            || $this->hasPaymentConfirmationRole()
+            || $this->can('collection.clients_debt')
+            || $this->can('collection.create');
+    }
+
     public function getFullNameLabelAttribute(): string
     {
         return trim("{$this->first_name} {$this->paternal_surname} {$this->maternal_surname}");

@@ -9,6 +9,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EvidenceTemplateController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PaymentReceptionController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\RoleController;
@@ -500,6 +501,29 @@ Route::resource('categories', CategoryController::class);
 
 // ---------------------------- Rutas de Pagos --------------------------------
 Route::resource('/payments', PaymentController::class)->middleware('auth');
+
+// ---------------------------- Registro de pagos en efectivo con confirmación ----------------------------
+Route::middleware('auth')->group(function () {
+    Route::get('/api/payment-receptions/clients', [PaymentReceptionController::class, 'searchClients'])
+        ->name('api.payment-receptions.clients');
+    Route::get('/cobranza/confirmacion-de-pagos', [PaymentReceptionController::class, 'index'])
+        ->name('payment-receptions.index');
+    Route::post('/payment-receptions', [PaymentReceptionController::class, 'store'])
+        ->name('payment-receptions.store');
+    Route::get('/payment-receptions/{paymentReception}', [PaymentReceptionController::class, 'show'])
+        ->name('payment-receptions.show');
+    Route::post('/payment-receptions/{paymentReception}/gerencia-confirm', [PaymentReceptionController::class, 'confirmManagement'])
+        ->name('payment-receptions.gerencia-confirm');
+    Route::post('/payment-receptions/{paymentReception}/resolve', [PaymentReceptionController::class, 'resolve'])
+        ->name('payment-receptions.resolve');
+    Route::post('/payment-receptions/{paymentReception}/confirm', [PaymentReceptionController::class, 'confirm'])
+        ->name('payment-receptions.confirm');
+});
+
+// ---------------------------- Cobranza: Cartera de deuda ----------------------------
+Route::get('/cobranza/cartera-de-deuda', [ClientController::class, 'debtIndex'])
+    ->name('clients.debt.index')
+    ->middleware('auth');
 
 
 // ---------------------------- Rutas de Usuarios --------------------------------

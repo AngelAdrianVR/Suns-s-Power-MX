@@ -3,6 +3,16 @@ import { computed, ref, onMounted, nextTick, watch } from 'vue';
 import { Head } from '@inertiajs/vue3';
 import axios from 'axios';
 import { NSelect, createDiscreteApi } from 'naive-ui';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+
+// El navegador prohíbe crear Workers desde un origen distinto al de la página.
+// En dev la página vive en Laravel (8000) y el worker de Vite en 5173 → SecurityError.
+// En dev lo servimos desde Laravel (mismo origen) vía la ruta /pdf-worker.mjs;
+// en producción se usa el asset que Vite emite en public/build (mismo origen).
+pdfjsLib.GlobalWorkerOptions.workerSrc = import.meta.env.DEV
+    ? '/pdf-worker.mjs'
+    : pdfWorkerUrl;
 
 const props = defineProps({
     order: Object,
@@ -73,11 +83,34 @@ const selectIne = (role, mediaId) => {
 };
 
 const inePages = computed(() =>
-    ROLES.map((role) => ({
-        role,
-        person: fields.value[`${role}_nombre`] || 'Sin seleccionar',
-        media: selectedIneMedia(role),
-    })).filter((page) => page.media)
+    ROLES.flatMap((role) => {
+        const media = selectedIneMedia(role);
+        if (!media) return [];
+
+        const person = fields.value[`${role}_nombre`] || 'Sin seleccionar';
+        const preview = inePreview.value[role];
+
+        if (preview?.status === 'ready' && preview.pages.length) {
+            return preview.pages.map((src, index) => ({
+                key: `${role}-${index}`,
+                role,
+                person,
+                media,
+                src,
+                pageNumber: index + 1,
+                pageCount: preview.pages.length,
+            }));
+        }
+
+        return [{
+            key: `${role}-placeholder`,
+            role,
+            person,
+            media,
+            src: null,
+            status: preview?.status || 'loading',
+        }];
+    })
 );
 
 // --- Auto-ajuste de ancho de los campos editables ---
@@ -133,15 +166,29 @@ onMounted(() => {
     }
 });
 
-// Convierte una imagen a JPEG (data URL) usando canvas, para que el servidor
-// la pueda incrustar en el PDF sin depender de la extensión GD de PHP.
+// --- INE seleccionada: vista previa y conversión a páginas JPEG ---
+// Las INE pueden ser imágenes o PDFs (por ejemplo, la credencial descargada
+// desde la app de la INE). Las páginas de un PDF se rasterizan en el navegador
+// con pdf.js: así se previsualizan en la hoja y se incrustan en el PDF de la
+// carta, ya que Dompdf no puede incrustar un PDF dentro de otro.
 // Se limita el lado mayor a MAX_INE_EDGE px: en una hoja carta (~190 mm de
 // ancho) equivale a más de 250 DPI, y evita PDFs/peticiones innecesariamente
 // pesadas (en producción PHP suele tener límites de memoria y de POST).
 const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp'];
 const MAX_INE_EDGE = 2000;
 
-const mediaToJpegDataUrl = (url, mimeType) => new Promise((resolve) => {
+// Las URLs absolutas (APP_URL/storage/...) se piden al mismo origen para evitar CORS
+const toRelative = (url) => {
+    if (!url) return '';
+    return url.replace(/^https?:\/\/[^/]+/i, '') || url;
+};
+
+const isPdfMedia = (media) => {
+    const mime = (media.mime_type || '').toLowerCase();
+    return mime === 'application/pdf' || /\.pdf$/i.test(media.file_name || '');
+};
+
+const imageToJpegDataUrl = (url, mimeType) => new Promise((resolve) => {
     if (!IMAGE_MIMES.includes(mimeType)) {
         resolve(null);
         return;
@@ -172,20 +219,104 @@ const mediaToJpegDataUrl = (url, mimeType) => new Promise((resolve) => {
     img.src = url;
 });
 
+const pdfToJpegDataUrls = async (url) => {
+    const pdf = await pdfjsLib.getDocument({ url }).promise;
+    const pages = [];
+
+    for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(3, MAX_INE_EDGE / base.width) });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        pages.push(canvas.toDataURL('image/jpeg', 0.9));
+    }
+
+    return pages;
+};
+
+const mediaToJpegPages = async (media) => {
+    const url = toRelative(media.url);
+
+    if (isPdfMedia(media)) {
+        return pdfToJpegDataUrls(url);
+    }
+
+    const dataUrl = await imageToJpegDataUrl(url, (media.mime_type || '').toLowerCase());
+    return dataUrl ? [dataUrl] : [];
+};
+
+// Estado de la vista previa y caché de conversiones por rol+archivo,
+// para no volver a rasterizar al vincular la carta.
+const inePreview = ref({ apoderado: null, testigo1: null, testigo2: null });
+const previewTokens = {};
+const renderPromises = new Map();
+
+const renderInePages = (role, media) => {
+    const key = `${role}:${media.id}`;
+
+    if (!renderPromises.has(key)) {
+        const promise = mediaToJpegPages(media).catch((error) => {
+            console.error('No se pudo convertir la INE', media.file_name, error);
+            renderPromises.delete(key);
+            return [];
+        });
+
+        renderPromises.set(key, promise);
+    }
+
+    return renderPromises.get(key);
+};
+
+const refreshInePreview = (role) => {
+    const media = selectedIneMedia(role);
+
+    if (!media) {
+        previewTokens[role] = Symbol('ine-preview');
+        inePreview.value[role] = null;
+        return;
+    }
+
+    // Mismo archivo ya cargado (o cargándose): no se reinicia la vista previa
+    const current = inePreview.value[role];
+    if (current?.mediaId === media.id && current.status !== 'error') return;
+
+    const token = Symbol('ine-preview');
+    previewTokens[role] = token;
+    inePreview.value[role] = { status: 'loading', mediaId: media.id };
+
+    renderInePages(role, media).then((pages) => {
+        if (previewTokens[role] !== token) return;
+
+        inePreview.value[role] = pages.length
+            ? { status: 'ready', mediaId: media.id, pages }
+            : { status: 'error', mediaId: media.id };
+    });
+};
+
+watch(ineSelections, () => ROLES.forEach(refreshInePreview), { deep: true });
+
 const linkToOrder = async () => {
     if (isLinking.value) return;
     isLinking.value = true;
     try {
-        // Convierte las INE seleccionadas a JPEG en el navegador
+        // Convierte las INE seleccionadas (imágenes o PDFs) a páginas JPEG en el navegador
         const ineImages = {};
         const notConverted = [];
         for (const role of ROLES) {
             const media = selectedIneMedia(role);
             if (!media) continue;
 
-            const dataUrl = await mediaToJpegDataUrl(media.url, media.mime_type);
-            if (dataUrl) {
-                ineImages[role] = dataUrl;
+            const pages = await renderInePages(role, media);
+            if (pages.length) {
+                ineImages[role] = pages;
             } else {
                 notConverted.push(ROLE_LABELS[role]);
             }
@@ -209,7 +340,7 @@ const linkToOrder = async () => {
         if (notConverted.length) {
             notification.warning({
                 title: 'Algunas INE no se pudieron convertir',
-                content: `No se pudo leer ${notConverted.join(', ')} en este navegador (los formatos HEIC de iPhone no son compatibles). Se intentó usar el archivo original; si el PDF no muestra la imagen, vuelve a subir la INE en formato JPG.`,
+                content: `No se pudo leer ${notConverted.join(', ')} en este navegador (los formatos HEIC de iPhone no son compatibles y un PDF dañado tampoco se puede leer). Se intentó usar el archivo original; si el PDF no muestra la imagen, vuelve a subir la INE en formato JPG o PDF.`,
                 duration: 8000
             });
         }
@@ -360,12 +491,24 @@ const print = () => window.print();
             </div>
         </div>
 
-        <!-- HOJAS 2-4: INES (UNA HOJA POR PERSONA) -->
-        <div v-for="page in inePages" :key="page.role" class="doc-sheet ine-page">
+        <!-- HOJAS 2-4: INES (UNA HOJA POR PERSONA; UNA HOJA POR PÁGINA SI LA INE ES PDF) -->
+        <div v-for="page in inePages" :key="page.key" class="doc-sheet ine-page">
             <div class="ine-caption">
                 INE — {{ ROLE_LABELS[page.role] }}: {{ page.person }}
+                <span v-if="page.pageCount > 1" class="ine-page-count">
+                    Página {{ page.pageNumber }} de {{ page.pageCount }}
+                </span>
             </div>
-            <img :src="page.media.url" class="ine-image" alt="INE" />
+            <img v-if="page.src" :src="page.src" class="ine-image" alt="INE" />
+            <div v-else class="ine-message">
+                <template v-if="page.status === 'error'">
+                    No se pudo leer el archivo ({{ page.media.file_name }}).
+                    <a :href="toRelative(page.media.url)" target="_blank" rel="noopener" class="ine-link">Ábrelo en una pestaña nueva</a>
+                </template>
+                <template v-else>
+                    Cargando INE ({{ page.media.file_name }})…
+                </template>
+            </div>
         </div>
 
         <!-- BOTONES FLOTANTES (NO IMPRIMIBLES) -->
@@ -581,6 +724,27 @@ const print = () => window.print();
     object-fit: contain;
     display: block;
     margin: 0 auto;
+}
+
+.ine-page-count {
+    margin-left: 8px;
+    font-size: 11px;
+    color: #6b7280;
+}
+
+.ine-message {
+    font-size: 13px;
+    color: #6b7280;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    border: 1px dashed #d1d5db;
+    border-radius: 8px;
+    padding: 24px 32px;
+}
+
+.ine-link {
+    color: #4f46e5;
+    font-weight: 600;
+    text-decoration: underline;
 }
 
 @media print {

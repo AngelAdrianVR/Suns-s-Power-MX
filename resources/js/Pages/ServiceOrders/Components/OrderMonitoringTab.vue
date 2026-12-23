@@ -66,7 +66,11 @@ const addMonitoringRow = () => {
 };
 
 const removeMonitoringRow = (index) => {
-    if (monitoring.value.length <= 1) return;
+    if (monitoring.value.length <= 1) {
+        // Con un solo sitio, "Quitar sitio" limpia sus datos para capturar otro.
+        monitoring.value.splice(index, 1, emptyMonitoring());
+        return;
+    }
     monitoring.value.splice(index, 1);
 };
 
@@ -144,7 +148,6 @@ const saveMonitoring = async () => {
                             Sitio {{ index + 1 }}
                         </span>
                         <n-button
-                            v-if="monitoring.length > 1"
                             size="tiny"
                             quaternary
                             type="error"
