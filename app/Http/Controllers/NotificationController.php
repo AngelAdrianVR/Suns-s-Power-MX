@@ -26,11 +26,10 @@ class NotificationController extends Controller
             return back()->with('status', 'El usuario no está asignado a ninguna sucursal.');
         }
 
-        // 2. Encontrar administradores de ESA misma sucursal
-        // Asumiendo que usas Spatie Laravel Permission: role('Admin')
-        $admins = User::role('Admin')
+        // 2. Encontrar administradores de ESA misma sucursal (usuarios con permiso de gestión de usuarios)
+        $admins = User::havingPermission('users.index')
                     ->where('branch_id', $user->branch_id)
-                    ->where('is_active', true) // Buena práctica: solo admins activos
+                    ->where('is_active', true)
                     ->get();
 
         if ($admins->isEmpty()) {

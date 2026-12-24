@@ -180,8 +180,8 @@ class ServiceOrderController extends Controller
         $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
         return Inertia::render('ServiceOrders/Create', [
             'clients' => Client::where('branch_id', $branchId)->select('id', 'name')->orderBy('name')->get(),
-            // Solo técnicos y admins pueden ser asignados como técnico de la orden
-            'technicians' => User::role(['Técnico', 'Admin'])->where('branch_id', $branchId)->where('id', '!=', 1)->where('is_active', true)->get(['id', 'name']), 
+            // Técnicos asignables: usuarios con permiso para operar/cambiar el estatus de la orden
+            'technicians' => User::havingPermission('service_orders.change_status')->where('branch_id', $branchId)->where('id', '!=', 1)->where('is_active', true)->get(['id', 'name']), 
             'sales_reps' => User::where('branch_id', $branchId)->where('id', '!=', 1)->where('is_active', true)->get(['id', 'name']),
             'system_types' => SystemType::where('branch_id', $branchId)->orderBy('name')->get(),
             // Día de pago y mes de la primera cuota sugeridos para el plan MSI
@@ -413,7 +413,7 @@ class ServiceOrderController extends Controller
         if ($serviceOrder->branch_id !== $branchId) return inertia('Forbidden403');
         
         $user = Auth::user();
-        $canViewFinancials = $user->hasAnyRole(['Admin']);
+        $canViewFinancials = $user->can('sales.view_sales_amount');
 
         $serviceOrder->load([
             'client',
@@ -539,8 +539,8 @@ class ServiceOrderController extends Controller
 
         $serviceOrder->load(['conditionings.media']);
 
-        // Solo técnicos y admins pueden ser asignados como técnico de la orden
-        $technicians = User::role(['Técnico', 'Admin'])
+        // Técnicos asignables: usuarios con permiso para operar/cambiar el estatus de la orden
+        $technicians = User::havingPermission('service_orders.change_status')
             ->where('branch_id', $branchId)
             ->where('id', '!=', 1)
             ->get(['id', 'name']);

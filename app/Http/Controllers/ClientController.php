@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Client;
 use App\Models\Payment;
+use App\Models\PaymentReception;
 use App\Models\PortalPayment;
 use App\Models\ServiceOrder;
 use App\Models\TechnicalVisit;
@@ -205,7 +206,16 @@ class ClientController extends Controller
                   ->orderBy('created_at', 'desc');
             },
             'payments' => function ($q) {
-                $q->with(['serviceOrder:id,total_amount,created_at,payment_method', 'media']) 
+                $q->with([
+                    'serviceOrder:id,total_amount,created_at,payment_method',
+                    'media',
+                    'paymentReception.signatures.user',
+                    'paymentReception.paymentInstallment',
+                    'paymentReception.receivedBy',
+                    'paymentReception.verifiedBy',
+                    'paymentReception.irregularityResolvedBy',
+                    'paymentReception.confirmedBy',
+                ])
                   ->orderBy('payment_date', 'desc');
             },
             'tickets' => function ($q) {
@@ -247,13 +257,28 @@ class ClientController extends Controller
         });
 
         // --- NUEVA LÓGICA ---
-        // Transformamos los pagos para inyectar la URL del comprobante
-        $client->payments->transform(function ($payment) {
+        // Transformamos los pagos para inyectar la URL del comprobante y su información de confirmación
+        $currentUser = Auth::user();
+
+        $client->payments->transform(function ($payment) use ($client, $currentUser) {
             // Busca en la colección 'payments' o en la 'default'
             $url = $payment->getFirstMediaUrl('payments') ?: $payment->getFirstMediaUrl('default');
             
             // Asignamos una propiedad temporal para fácil acceso en Vue
             $payment->receipt_url = $url ? $url : null;
+
+            // Confirmación de pago (recepción + firmas). Los pagos anteriores al flujo no tienen recepción.
+            $reception = $payment->paymentReception;
+            if ($reception) {
+                $reception->setRelation('client', $client);
+                if ($payment->relationLoaded('serviceOrder') && $payment->serviceOrder) {
+                    $reception->setRelation('serviceOrder', $payment->serviceOrder);
+                }
+            }
+
+            $payment->setAttribute('payment_reception', $reception ? $reception->presentFor($currentUser) : null);
+            $payment->unsetRelation('paymentReception');
+
             return $payment;
         });
         // --------------------
@@ -275,8 +300,36 @@ class ClientController extends Controller
             ];
         });
 
+        // Recepciones pendientes de confirmación: se muestran en el historial con su estatus
+        // pero todavía no cuentan para el saldo/estado de cuenta hasta que Gerencia confirme.
+        $pendingReceptions = PaymentReception::query()
+            ->where('branch_id', $branchId)
+            ->where('client_id', $client->id)
+            ->whereNull('payment_id')
+            ->with([
+                'signatures.user',
+                'paymentInstallment',
+                'receivedBy',
+                'verifiedBy',
+                'irregularityResolvedBy',
+                'confirmedBy',
+                'serviceOrder',
+            ])
+            ->orderByDesc('payment_date')
+            ->orderByDesc('id')
+            ->get()
+            ->map(function (PaymentReception $reception) use ($client, $currentUser) {
+                $reception->setRelation('client', $client);
+
+                return $reception->presentFor($currentUser);
+            })
+            ->values();
+
         return Inertia::render('Clients/Show', [
-            'client' => array_merge($client->toArray(), ['documents' => $documents]),
+            'client' => array_merge($client->toArray(), [
+                'documents' => $documents,
+                'pending_payment_receptions' => $pendingReceptions,
+            ]),
             'stats' => [
                 'total_debt' => $totalDebt,
                 'total_paid' => $totalPaid,

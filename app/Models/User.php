@@ -214,7 +214,7 @@ class User extends Authenticatable implements HasMedia
 
     public function hasPaymentConfirmationRole(): bool
     {
-        return $this->isGerenteComercial() || $this->isGerenteOperaciones() || $this->isDirectorGeneral();
+        return $this->checkPermissionTo('collection.confirm_receptions') || $this->isDirectorGeneral();
     }
 
     /**
@@ -222,7 +222,7 @@ class User extends Authenticatable implements HasMedia
      */
     public function isPaymentManager(): bool
     {
-        return $this->isGerenteComercial() || $this->isGerenteOperaciones();
+        return $this->checkPermissionTo('collection.confirm_receptions');
     }
 
     /**
@@ -235,13 +235,23 @@ class User extends Authenticatable implements HasMedia
 
     /**
      * Acceso a la sección "Confirmación de pagos" (Cobranza).
+     * Se controla con el permiso "Ver todas las confirmaciones de pago".
      */
     public function canAccessPaymentConfirmations(): bool
     {
-        return $this->hasRole('Admin')
-            || $this->hasPaymentConfirmationRole()
-            || $this->can('collection.clients_debt')
-            || $this->can('collection.create');
+        return $this->checkPermissionTo('collection.view_payment_confirmations');
+    }
+
+    /**
+     * Filtra usuarios que tengan un permiso (directo o mediante su rol), sin depender
+     * del nombre de ningún rol. No lanza error si el permiso no existe.
+     */
+    public function scopeHavingPermission($query, string $permission)
+    {
+        return $query->where(function ($builder) use ($permission) {
+            $builder->whereHas('permissions', fn ($q) => $q->where('name', $permission))
+                ->orWhereHas('roles.permissions', fn ($q) => $q->where('name', $permission));
+        });
     }
 
     public function getFullNameLabelAttribute(): string

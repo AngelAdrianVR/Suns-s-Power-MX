@@ -506,12 +506,16 @@ Route::resource('/payments', PaymentController::class)->middleware('auth');
 Route::middleware('auth')->group(function () {
     Route::get('/api/payment-receptions/clients', [PaymentReceptionController::class, 'searchClients'])
         ->name('api.payment-receptions.clients');
+    Route::get('/api/payment-receptions/recent-orders', [PaymentReceptionController::class, 'recentOrders'])
+        ->name('api.payment-receptions.recent-orders');
     Route::get('/cobranza/confirmacion-de-pagos', [PaymentReceptionController::class, 'index'])
         ->name('payment-receptions.index');
     Route::post('/payment-receptions', [PaymentReceptionController::class, 'store'])
         ->name('payment-receptions.store');
     Route::get('/payment-receptions/{paymentReception}', [PaymentReceptionController::class, 'show'])
         ->name('payment-receptions.show');
+    Route::delete('/payment-receptions/{paymentReception}', [PaymentReceptionController::class, 'destroy'])
+        ->name('payment-receptions.destroy');
     Route::post('/payment-receptions/{paymentReception}/gerencia-confirm', [PaymentReceptionController::class, 'confirmManagement'])
         ->name('payment-receptions.gerencia-confirm');
     Route::post('/payment-receptions/{paymentReception}/resolve', [PaymentReceptionController::class, 'resolve'])
