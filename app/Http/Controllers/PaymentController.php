@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Client;
 use App\Models\Payment;
 use App\Models\PaymentInstallment;
+use App\Models\PaymentReception;
 use App\Models\ServiceOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class PaymentController extends Controller
@@ -40,7 +42,10 @@ class PaymentController extends Controller
                     'total_amount' => (float) $order->total_amount,
                     'paid_amount' => (float) $paid,
                     'pending_balance' => (float) $debt,
-                    'status' => $order->status
+                    'status' => $order->status,
+                    'payment_method' => $order->payment_method,
+                    'payment_plan' => $order->paymentPlanOptions(),
+                    'down_payment' => (float) ($order->down_payment ?? 0),
                 ];
             })
             ->filter(fn($o) => $o['pending_balance'] > 1)
@@ -121,8 +126,8 @@ class PaymentController extends Controller
     {
         $user = $request->user();
 
-        // Solo rol Admin
-        abort_unless($user && $user->hasRole('Admin'), 403, 'Solo el rol Admin puede editar los abonos.');
+        // Solo usuarios con permiso para editar pagos
+        abort_unless($user && $user->checkPermissionTo('payments.edit'), 403, 'Solo usuarios con permiso payments.edit pueden editar los abonos.');
 
         $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
 
@@ -223,20 +228,40 @@ class PaymentController extends Controller
                 }
             }
 
-            // 2) Eliminar la evidencia / comprobante del abono (media library)
+            // 2) Revertir la recepción con confirmación que originó el pago (firmas, foto y registro)
+            $receptions = PaymentReception::query()
+                ->where('payment_id', $payment->id)
+                ->with('signatures')
+                ->get();
+
+            foreach ($receptions as $reception) {
+                foreach ($reception->signatures as $signature) {
+                    if ($signature->signature_path) {
+                        Storage::disk('public')->delete($signature->signature_path);
+                    }
+                }
+
+                if ($reception->photo_path) {
+                    Storage::disk('public')->delete($reception->photo_path);
+                }
+
+                $reception->delete();
+            }
+
+            // 3) Eliminar la evidencia / comprobante del abono (media library)
             foreach (['receipts', 'payments', 'default'] as $collection) {
                 if ($payment->getMedia($collection)->isNotEmpty()) {
                     $payment->clearMediaCollection($collection);
                 }
             }
 
-            // 3) Eliminar el registro del abono
+            // 4) Eliminar el registro del abono
             $payment->delete();
         });
 
         return redirect()->back()->with(
             'success',
-            'Abono eliminado correctamente. Se eliminó el registro junto con su comprobante y las cuotas vinculadas volvieron a quedar pendientes.'
+            'Abono eliminado correctamente. Se eliminó el registro junto con su comprobante, la confirmación asociada y las cuotas vinculadas volvieron a quedar pendientes.'
         );
     }
 }

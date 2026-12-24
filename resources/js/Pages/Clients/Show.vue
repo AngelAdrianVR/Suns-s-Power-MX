@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, nextTick } from 'vue';
 import { usePermissions } from '@/Composables/usePermissions';
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
@@ -50,6 +50,17 @@ const handleTabChange = (name) => {
     window.history.replaceState({}, '', url);
 };
 
+// Selecciona la orden en la tarjeta "Detalle de Servicio" (mismo efecto que el selector)
+const orderDetailRef = ref(null);
+const focusOrderInDetail = (orderId) => {
+    if (activeTab.value !== 'services') {
+        handleTabChange('services');
+        nextTick(() => orderDetailRef.value?.selectOrder(orderId));
+        return;
+    }
+    orderDetailRef.value?.selectOrder(orderId);
+};
+
 // --- MODALES ---
 const showPaymentModal = ref(false);
 const preselectedOrderId = ref(null);
@@ -63,9 +74,43 @@ const isLiquidating = ref(false);
 // --- REGISTRO DE PAGO EN EFECTIVO (RECEPCIÓN CON FIRMA) ---
 const showPaymentReceptionModal = ref(false);
 const preselectedReceptionOrderId = ref(null);
+const preselectedReceptionInstallmentId = ref(null);
+const preselectedReceptionAmount = ref(null);
+const preselectedReceptionLiquidate = ref(false);
+const receptionInstallmentLabel = ref(null);
+const lockReceptionAmount = ref(false);
+const receptionModalTitle = ref('Registrar pago en efectivo');
 
-const openPaymentReception = (orderId = null) => {
-    preselectedReceptionOrderId.value = orderId ? Number(orderId) : null;
+const resetPaymentReception = () => {
+    preselectedReceptionOrderId.value = null;
+    preselectedReceptionInstallmentId.value = null;
+    preselectedReceptionAmount.value = null;
+    preselectedReceptionLiquidate.value = false;
+    receptionInstallmentLabel.value = null;
+    lockReceptionAmount.value = false;
+    receptionModalTitle.value = 'Registrar pago en efectivo';
+};
+
+const openPaymentReception = (payload = null) => {
+    if (payload && typeof payload === 'object') {
+        preselectedReceptionOrderId.value = payload.orderId ? Number(payload.orderId) : null;
+        preselectedReceptionInstallmentId.value = payload.installmentId ? Number(payload.installmentId) : null;
+        preselectedReceptionAmount.value = payload.amount !== null && payload.amount !== undefined
+            ? Number(payload.amount)
+            : null;
+        preselectedReceptionLiquidate.value = Boolean(payload.liquidate);
+        receptionInstallmentLabel.value = payload.installmentLabel || null;
+        lockReceptionAmount.value = Boolean(payload.lockAmount);
+        receptionModalTitle.value = payload.title || 'Registrar pago en efectivo';
+    } else {
+        preselectedReceptionOrderId.value = payload ? Number(payload) : null;
+        preselectedReceptionInstallmentId.value = null;
+        preselectedReceptionAmount.value = null;
+        preselectedReceptionLiquidate.value = false;
+        receptionInstallmentLabel.value = null;
+        lockReceptionAmount.value = false;
+        receptionModalTitle.value = 'Registrar pago en efectivo';
+    }
     showPaymentReceptionModal.value = true;
 };
 
@@ -105,6 +150,40 @@ const paidPercentage = computed(() => {
 });
 
 const pendingPercentage = computed(() => Math.max(0, 100 - paidPercentage.value));
+
+// Colores diferenciados por servicio para la barra del balance general del cliente
+const SERVICE_BAR_COLORS = [
+    '#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#ec4899',
+    '#06b6d4', '#f97316', '#84cc16', '#6366f1', '#ef4444',
+];
+
+// Desglose por servicio que alimenta la barra de porcentaje del balance general
+const serviceBreakdown = computed(() => {
+    const orders = (props.client.service_orders || [])
+        .filter(o => !['Cancelado', 'Cotización'].includes(o.status));
+
+    const rows = orders.map((o, index) => {
+        const total = Number(o.total_amount || 0);
+        const paid = Math.min(total, Math.max(0, Number(o.amount_paid || 0)));
+
+        return {
+            id: o.id,
+            folio: `OS #${o.id}`,
+            total,
+            paid,
+            balance: Math.max(0, total - paid),
+            paidPct: total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : (paid > 0 ? 100 : 0),
+            color: SERVICE_BAR_COLORS[index % SERVICE_BAR_COLORS.length],
+        };
+    }).filter(r => r.total > 0);
+
+    const grandTotal = rows.reduce((sum, r) => sum + r.total, 0);
+
+    return rows.map(r => ({
+        ...r,
+        sharePct: grandTotal > 0 ? (r.total / grandTotal) * 100 : 0,
+    }));
+});
 
 const primaryContact = computed(() => {
     if (!props.client.contacts || props.client.contacts.length === 0) return null;
@@ -346,23 +425,61 @@ const copyCoordinates = async () => {
                             <div class="bg-white rounded-xl border border-gray-200 p-4 shadow-sm h-full">
                                 <div class="flex items-center justify-between text-[11px] font-medium text-gray-500 mb-1.5">
                                     <span>Pagado</span>
+                                    <span class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600">
+                                        Total de {{ serviceBreakdown.length }} {{ serviceBreakdown.length === 1 ? 'servicio' : 'servicios' }}
+                                    </span>
                                     <span>Pendiente</span>
                                 </div>
-                                <div class="h-2 w-full rounded-full bg-gray-200 overflow-hidden">
-                                    <div class="h-full rounded-full bg-emerald-500 transition-all duration-500" :style="{ width: paidPercentage + '%' }"></div>
+                                <div class="flex h-2 w-full rounded-full bg-gray-200 overflow-hidden">
+                                    <div
+                                        v-for="order in serviceBreakdown"
+                                        :key="order.id"
+                                        class="h-full min-w-[3px] transition-all duration-500"
+                                        :style="{
+                                            width: order.sharePct + '%',
+                                            backgroundColor: order.color + '33',
+                                            boxShadow: 'inset -1px 0 0 #ffffff'
+                                        }"
+                                        :title="`${order.folio}: ${formatCurrency(order.paid)} pagado de ${formatCurrency(order.total)} (${order.paidPct}% pagado, ${Math.round(order.sharePct)}% del total)`"
+                                    >
+                                        <div
+                                            class="h-full transition-all duration-500"
+                                            :style="{ width: order.paidPct + '%', backgroundColor: order.color }"
+                                        ></div>
+                                    </div>
                                 </div>
                                 <div class="flex items-center justify-between text-[11px] font-bold mt-1">
                                     <span class="text-emerald-600">{{ paidPercentage }}%</span>
+                                    <span class="text-[10px] font-medium text-gray-400">acumulado de todos los servicios</span>
                                     <span class="text-red-600">{{ pendingPercentage }}%</span>
+                                </div>
+
+                                <!-- Desglose por servicio de la barra anterior -->
+                                <div v-if="serviceBreakdown.length" class="mt-2 flex flex-wrap gap-1.5 max-h-[62px] overflow-y-auto pr-1">
+                                    <n-tooltip v-for="order in serviceBreakdown" :key="order.id" trigger="hover" placement="top">
+                                        <template #trigger>
+                                            <button
+                                                type="button"
+                                                class="inline-flex items-center gap-1.5 rounded-full bg-gray-50 border border-gray-200 px-2 py-0.5 text-[10px] cursor-pointer hover:border-gray-300 hover:bg-white transition-colors"
+                                                @click="focusOrderInDetail(order.id)"
+                                            >
+                                                <span class="w-2 h-2 rounded-full flex-shrink-0" :style="{ backgroundColor: order.color }"></span>
+                                                <span class="font-bold text-gray-700">{{ order.folio }}</span>
+                                                <span class="text-gray-500">{{ Math.round(order.sharePct) }}% del total</span>
+                                                <span class="font-bold" :style="{ color: order.color }">{{ order.paidPct }}% pagado</span>
+                                            </button>
+                                        </template>
+                                        {{ order.folio }} — {{ formatCurrency(order.paid) }} pagado de {{ formatCurrency(order.total) }} · saldo {{ formatCurrency(order.balance) }} ({{ order.paidPct }}% pagado, {{ Math.round(order.sharePct) }}% del total del cliente) · Clic para ver su detalle
+                                    </n-tooltip>
                                 </div>
 
                                 <div class="mt-4 pt-3 border-t border-gray-100 grid grid-cols-3 divide-x divide-gray-100">
                                     <div class="pr-2.5">
                                         <n-tooltip trigger="hover" placement="top">
                                             <template #trigger>
-                                                <div class="text-[10px] font-medium text-gray-500 mb-1 cursor-help">Saldo Pendiente</div>
+                                                <div class="text-[10px] font-medium text-gray-500 mb-1 cursor-help">Saldo Pendiente Total</div>
                                             </template>
-                                            Las órdenes de servicio con estatus "Cotización" no se toman en cuenta para el balance actual del cliente
+                                            Saldo acumulado de <b>todos los servicios contratados</b> del cliente, no solo del servicio seleccionado abajo. Las órdenes en estatus "Cotización" no se toman en cuenta.
                                         </n-tooltip>
                                         <div class="text-lg font-black leading-tight break-words" :class="stats.balance > 1 ? 'text-red-600' : 'text-emerald-600'">
                                             {{ formatCurrency(stats.balance) }}
@@ -462,6 +579,7 @@ const copyCoordinates = async () => {
                 <!-- CONTENIDO DE LA PESTAÑA ACTIVA -->
                 <ClientOrderDetail
                     v-if="activeTab === 'services'"
+                    ref="orderDetailRef"
                     :client="client"
                     :stats="stats"
                     @open-payment="openPaymentModal"
@@ -498,7 +616,14 @@ const copyCoordinates = async () => {
             v-model:show="showPaymentReceptionModal"
             :client="client"
             :preselected-order-id="preselectedReceptionOrderId"
-            @close="preselectedReceptionOrderId = null"
+            :preselected-installment-id="preselectedReceptionInstallmentId"
+            :preselected-amount="preselectedReceptionAmount"
+            :preselected-liquidate="preselectedReceptionLiquidate"
+            :installment-label="receptionInstallmentLabel"
+            :lock-amount="lockReceptionAmount"
+            :modal-title="receptionModalTitle"
+            @created="handleRefresh"
+            @close="resetPaymentReception"
         />
     </AppLayout>
 </template>

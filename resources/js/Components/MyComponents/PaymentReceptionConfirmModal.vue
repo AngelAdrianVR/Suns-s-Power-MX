@@ -14,6 +14,10 @@ import SignaturePad from '@/Components/MyComponents/SignaturePad.vue';
 const props = defineProps({
     show: { type: Boolean, default: false },
     reception: { type: Object, default: null },
+    // Pago del historial del cliente (se usa cuando no existe recepción con confirmación)
+    payment: { type: Object, default: null },
+    client: { type: Object, default: null },
+    serviceOrder: { type: Object, default: null },
 });
 
 const emit = defineEmits(['update:show', 'updated']);
@@ -21,6 +25,14 @@ const emit = defineEmits(['update:show', 'updated']);
 const { notification } = createDiscreteApi(['notification']);
 
 const formatCurrency = (value) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(value || 0));
+
+const formatDate = (value) => {
+    if (!value) return '—';
+    const clean = String(value).trim().split(' ')[0].split('T')[0];
+    const date = new Date(`${clean}T12:00:00`);
+    if (Number.isNaN(date.getTime())) return String(value);
+    return date.toLocaleDateString('es-MX', { year: 'numeric', month: 'short', day: 'numeric' });
+};
 
 const roleLabel = (key) => {
     if (key === 'comercial') return 'Gerente Comercial';
@@ -37,6 +49,8 @@ const selectedManagementRole = ref(null);
 const submitting = ref(false);
 
 const status = computed(() => current.value?.status || null);
+const isLegacyPayment = computed(() => current.value?.has_confirmation_info === false);
+const modalTitle = computed(() => (isLegacyPayment.value ? 'Confirmación de pago' : 'Confirmación de pago en efectivo'));
 const isPendingManagement = computed(() => ['recibido', 'en_gerencia'].includes(status.value));
 
 const availableManagementRoles = computed(() => {
@@ -72,7 +86,7 @@ const actionConfig = computed(() => {
         case 'management':
             return {
                 title: 'Confirmación de Gerencia',
-                description: 'Firma con tu rol e indica si el monto recibido coincide con lo registrado.',
+                description: 'Firma con tu rol e indica si el monto recibido coincide con lo registrado. Basta la firma de un gerente para continuar.',
                 buttonLabel: currentManagementRoleLabel.value
                     ? `Firmar como ${currentManagementRoleLabel.value}`
                     : 'Firmar confirmación',
@@ -113,7 +127,7 @@ const waitMessage = computed(() => {
 
     if (isPendingManagement.value) {
         if (pendingRoleLabels.value.length) {
-            return `Pendiente de confirmación por ${pendingRoleLabels.value.join(' y ')}. Solo los usuarios con ese rol pueden firmar.`;
+            return `Pendiente de confirmación por Gerencia. Basta la firma de un gerente (${pendingRoleLabels.value.join(' o ')}).`;
         }
         return 'Pendiente de confirmación por Gerencia.';
     }
@@ -168,16 +182,67 @@ const resetActionState = () => {
     nextTick(() => signaturePad.value?.clear?.());
 };
 
-watch(() => props.reception, (value) => {
-    current.value = value ? JSON.parse(JSON.stringify(value)) : null;
+const buildLegacyReception = (payment) => {
+    const client = props.client;
+    const contacts = Array.isArray(client?.contacts) ? client.contacts : [];
+    const primaryContact = contacts.find((contact) => contact.is_primary) || contacts[0] || null;
+
+    const order = props.serviceOrder && Number(props.serviceOrder.id) === Number(payment.service_order_id)
+        ? props.serviceOrder
+        : payment.service_order;
+
+    return {
+        id: null,
+        payment_id: payment.id ?? null,
+        status: null,
+        status_label: null,
+        status_color: 'default',
+        amount: Number(payment.amount || 0),
+        method: payment.method || null,
+        payment_date: payment.payment_date || null,
+        notes: payment.notes || null,
+        reference: payment.reference || null,
+        client: client ? {
+            id: client.id,
+            name: client.name,
+            tax_id: client.tax_id || null,
+            phone: primaryContact?.phone || null,
+        } : null,
+        service_order: order ? {
+            id: order.id,
+            identifier: `OS #${order.id}`,
+            service_number: order.service_number || null,
+        } : (payment.service_order_id ? {
+            id: payment.service_order_id,
+            identifier: `OS #${payment.service_order_id}`,
+            service_number: null,
+        } : null),
+        payment_installment: null,
+        received_by: null,
+        created_at: null,
+        management_roles: [],
+        signatures: [],
+        has_confirmation_info: false,
+        can: { sign_management: false, management_roles: [], resolve: false, confirm: false },
+    };
+};
+
+const applySource = () => {
+    if (props.reception) {
+        current.value = JSON.parse(JSON.stringify(props.reception));
+    } else if (props.payment) {
+        current.value = buildLegacyReception(props.payment);
+    } else {
+        current.value = null;
+    }
     syncSelectedRole();
-}, { immediate: true, deep: true });
+};
+
+watch([() => props.reception, () => props.payment], applySource, { immediate: true, deep: true });
 
 watch(() => props.show, (visible) => {
     if (!visible) return;
-    if (props.reception) {
-        current.value = JSON.parse(JSON.stringify(props.reception));
-    }
+    applySource();
     resetActionState();
 });
 
@@ -247,7 +312,7 @@ const submitAction = async () => {
     <NModal :show="show" @update:show="(value) => emit('update:show', value)">
         <NCard
             style="width: 700px; max-width: 96vw; border-radius: 0.9rem;"
-            title="Confirmación de pago en efectivo"
+            :title="modalTitle"
             :bordered="false"
             size="small"
             role="dialog"
@@ -256,7 +321,7 @@ const submitAction = async () => {
             <template #header-extra>
                 <div class="flex items-center gap-2">
                     <NTag
-                        v-if="current"
+                        v-if="current && current.status"
                         size="small"
                         round
                         :bordered="false"
@@ -289,6 +354,9 @@ const submitAction = async () => {
                         <div>
                             <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-0.5">Orden</div>
                             <div class="text-sm font-semibold text-gray-800">{{ current.service_order?.identifier || '—' }}</div>
+                            <div v-if="current.payment_installment?.label" class="text-[10px] text-gray-500">
+                                {{ current.payment_installment.label }}
+                            </div>
                         </div>
                         <div>
                             <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-0.5">Monto</div>
@@ -299,11 +367,17 @@ const submitAction = async () => {
                     </div>
 
                     <div class="mt-3 pt-2 border-t border-gray-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-gray-500">
-                        <div>
+                        <div v-if="!isLegacyPayment">
                             Recibió:
                             <span class="font-semibold text-gray-700">{{ current.received_by?.name || '—' }}</span>
                             <span v-if="current.received_by?.position"> ({{ current.received_by.position }})</span>
                             <span v-if="current.created_at"> · {{ current.created_at }}</span>
+                        </div>
+                        <div v-else>
+                            Pago registrado:
+                            <span class="font-semibold text-gray-700">{{ formatDate(current.payment_date) }}</span>
+                            <span v-if="current.method"> · {{ current.method }}</span>
+                            <span v-if="current.reference"> · Ref: {{ current.reference }}</span>
                         </div>
                         <div v-if="current.notes" class="sm:text-right">
                             Notas: <span class="text-gray-700">{{ current.notes }}</span>
@@ -317,6 +391,15 @@ const submitAction = async () => {
                         </a>
                     </div>
                 </div>
+
+                <!-- Pago anterior al flujo de confirmación -->
+                <NAlert v-if="isLegacyPayment" type="info" :bordered="false">
+                    <template #icon><NIcon><AlertCircleOutline /></NIcon></template>
+                    <div class="text-sm font-semibold text-gray-800">Sin información de confirmación</div>
+                    <div class="text-xs text-gray-600 mt-0.5">
+                        Este pago se registró antes del flujo de recepción y confirmación, por lo que no cuenta con firmas ni registros de Gerencia y Dirección.
+                    </div>
+                </NAlert>
 
                 <!-- Confirmaciones de Gerencia (Gerente Comercial y Gerente de Operaciones) -->
                 <div v-if="managementRoles.length" class="rounded-xl border border-gray-200 bg-white p-3 sm:p-4">
@@ -365,7 +448,12 @@ const submitAction = async () => {
                                     </div>
                                 </template>
                                 <div v-else class="text-[11px] text-gray-500 mt-0.5">
-                                    Solo un usuario con rol <strong>{{ role.role_label }}</strong> puede firmar.
+                                    <template v-if="isPendingManagement">
+                                        Puede firmar un usuario con rol <strong>{{ role.role_label }}</strong>; basta una firma de Gerencia.
+                                    </template>
+                                    <template v-else>
+                                        No requerida (basta una firma de Gerencia).
+                                    </template>
                                 </div>
                             </div>
                             <img

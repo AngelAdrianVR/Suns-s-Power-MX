@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Spatie\Permission\Models\Role;
@@ -20,13 +21,36 @@ class RoleController extends Controller
         // Pero la ASIGNACIÓN de permisos a roles debe estar disponible para quien tenga acceso a este módulo.
         $isDeveloper = Auth::id() === 1;
 
-        $roles = Role::with('permissions')->orderBy('id')->get()->map(function ($role) {
+        // Usuarios asignados a cada rol. Se consulta desde User porque la relación users() de Spatie
+        // resuelve el modelo por el guard por defecto (que cambia a "sanctum" en peticiones autenticadas).
+        $usersByRole = [];
+        User::query()
+            ->where('id', '!=', 1) // Soporte/desarrollador no se muestra en el listado de roles
+            ->with('roles:id,name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'profile_photo_path'])
+            ->each(function (User $user) use (&$usersByRole) {
+                foreach ($user->roles as $role) {
+                    $usersByRole[$role->id][] = [
+                        'id' => $user->id,
+                        'name' => $user->name,
+                        'email' => $user->email,
+                        'profile_photo_url' => $user->profile_photo_url,
+                    ];
+                }
+            });
+
+        $roles = Role::with('permissions')->orderBy('id')->get()->map(function ($role) use ($usersByRole) {
+            $roleUsers = $usersByRole[$role->id] ?? [];
+
             return [
                 'id' => $role->id,
                 'name' => $role->name,
                 'guard_name' => $role->guard_name,
                 'permissions_count' => $role->permissions->count(),
                 'permissions' => $role->permissions->pluck('id'), // Solo IDs para el formulario
+                'users_count' => count($roleUsers),
+                'users' => $roleUsers,
                 'created_at' => $role->created_at->format('d/m/Y'),
             ];
         });

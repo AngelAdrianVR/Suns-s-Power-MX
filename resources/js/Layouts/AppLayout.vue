@@ -77,10 +77,10 @@ const userRole = computed(() => {
         : 'Usuario';
 });
 
-// Validar si es Admin para mostrar el selector
-const isAdmin = computed(() => {
-    const roles = page.props.auth.roles || [];
-    return roles.some(r => ['admin', 'super admin', 'administrador', 'gerente'].includes(r.toLowerCase()));
+// Mostrar el selector de sucursal según permiso (no depende del nombre del rol)
+const canSwitchBranch = computed(() => {
+    const permissions = page.props.auth.permissions || [];
+    return permissions.includes('settings.general');
 });
 
 // Configuración del tema de Naive UI
@@ -148,7 +148,7 @@ const themeOverrides = {
                                         <p class="text-sm  text-gray-700 leading-none mb-1">{{ user?.name }}</p>
                                         
                                         <!-- OPCIÓN A: Selector de Sucursal (Solo Admins) -->
-                                        <div v-if="isAdmin" class="w-40 scale-95 origin-right">
+                                        <div v-if="canSwitchBranch" class="w-40 scale-95 origin-right">
                                             <n-select
                                                 :value="currentBranchId"
                                                 :options="branchesOptions"
@@ -236,7 +236,7 @@ const themeOverrides = {
                                 </div>
 
                                 <!-- Selector Móvil (Solo Admin) -->
-                                <div v-if="isAdmin">
+                                <div v-if="canSwitchBranch">
                                     <p class="text-[10px] uppercase text-gray-400 font-bold mb-2 tracking-wider flex items-center gap-1">
                                         <n-icon :component="StorefrontOutline" /> Sucursal Activa
                                     </p>

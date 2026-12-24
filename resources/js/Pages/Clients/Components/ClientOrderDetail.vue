@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, h } from 'vue';
+import { ref, computed, watch, h, nextTick } from 'vue';
 import { usePermissions } from '@/Composables/usePermissions';
 import { useSecureFile } from '@/Composables/useSecureFile';
 import { router, Link, usePage } from '@inertiajs/vue3';
@@ -19,6 +19,7 @@ import {
     AddOutline, DownloadOutline
 } from '@vicons/ionicons5';
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
+import PaymentReceptionConfirmModal from '@/Components/MyComponents/PaymentReceptionConfirmModal.vue';
 
 const props = defineProps({
     client: Object,
@@ -32,11 +33,12 @@ const { openFileWithRetry } = useSecureFile();
 const { notification, dialog } = createDiscreteApi(['notification', 'dialog']);
 const page = usePage();
 
-// ¿El usuario actual tiene rol Admin? (solo Admin puede editar la fecha de los abonos)
-const isAdmin = computed(() => (page.props.auth?.roles || []).includes('Admin'));
+// Solo usuarios con permiso payments.edit pueden editar los abonos
+const canEditPayments = computed(() => hasPermission('payments.edit'));
 
 // --- Estado ---
 const selectedOrderId = ref(null);
+const detailCardRef = ref(null);
 const loadingProjection = ref(false);
 const projectionData = ref(null);
 const projectionError = ref(null);
@@ -65,10 +67,33 @@ const selectedOrder = computed(() => {
     return props.client.service_orders.find(o => o.id === selectedOrderId.value) || null;
 });
 
-// --- Pagos filtrados por la orden seleccionada ---
+// --- Pagos (y recepciones pendientes) de la orden seleccionada ---
 const orderPayments = computed(() => {
-    if (!selectedOrderId.value || !props.client.payments) return [];
-    return props.client.payments.filter(p => p.service_order_id === selectedOrderId.value);
+    if (!selectedOrderId.value) return [];
+
+    const payments = (props.client.payments || []).filter(p => p.service_order_id === selectedOrderId.value);
+
+    const pendingReceptions = (props.client.pending_payment_receptions || [])
+        .filter((reception) => reception.service_order_id === selectedOrderId.value)
+        .map((reception) => ({
+            id: `reception:${reception.id}`,
+            is_pending_reception: true,
+            reception_id: reception.id,
+            service_order_id: reception.service_order_id,
+            payment_date: reception.payment_date,
+            method: reception.method,
+            notes: reception.notes,
+            amount: reception.amount,
+            interest_amount: 0,
+            receipt_url: reception.photo_url || null,
+            payment_reception: reception,
+        }));
+
+    return [...pendingReceptions, ...payments].sort((a, b) => {
+        const dateA = String(a.payment_date || '').split('T')[0];
+        const dateB = String(b.payment_date || '').split('T')[0];
+        return dateB.localeCompare(dateA);
+    });
 });
 
 // --- Cargar cuotas desde la BD al seleccionar orden ---
@@ -97,6 +122,21 @@ watch(() => props.client.service_orders, (orders) => {
         selectedOrderId.value = orders[0].id;
     }
 }, { immediate: true });
+
+// --- Seleccionar una orden desde fuera (tarjeta de saldo del cliente) ---
+const selectOrder = (orderId) => {
+    const id = Number(orderId);
+    if (!id) return;
+    if (!(props.client.service_orders || []).some(order => order.id === id)) return;
+
+    selectedOrderId.value = id;
+
+    nextTick(() => {
+        detailCardRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+};
+
+defineExpose({ selectOrder });
 
 // --- Refrescar proyección ---
 const refreshProjection = async () => {
@@ -234,22 +274,56 @@ const openReminderModal = (installment = null) => {
     showReminderModal.value = true;
 };
 
-// Abrir modal de pago para una cuota específica (usando el nuevo endpoint)
+// Pagar una cuota proyectada: usa el flujo de recepción y confirmación con firmas
 const openPaymentForInstallment = (inst) => {
     // Si hay interés, usar el total con interés; si no, el monto base
     const amount = inst.total_with_interest || inst.amount;
-    emit('open-payment', selectedOrderId.value, amount, true, inst.installment, `Pagar ${inst.label}`, inst.id);
+    emit('register-payment', {
+        orderId: selectedOrderId.value,
+        installmentId: inst.id,
+        amount,
+        lockAmount: true,
+        installmentLabel: inst.label,
+        title: `Pagar ${inst.label}`,
+    });
 };
 
-// Liquidar todas las cuotas pendientes de una orden
+// --- CONFIRMACIÓN DE PAGOS REALIZADOS ---
+const showPaymentConfirmationModal = ref(false);
+const confirmationReception = ref(null);
+const confirmationPayment = ref(null);
+
+const openPaymentConfirmation = (payment) => {
+    confirmationPayment.value = payment;
+    confirmationReception.value = payment?.payment_reception || null;
+    showPaymentConfirmationModal.value = true;
+};
+
+const onPaymentConfirmationUpdated = () => {
+    emit('refresh');
+};
+
+// Registrar abono (plan personalizado) o liquidar el servicio: mismo flujo de recepción/confirmación
 const openGeneralPayment = () => {
     const isPersonalizado = selectedOrder.value?.payment_method === 'Personalizado';
+
     if (isPersonalizado) {
-        emit('open-payment', selectedOrderId.value, orderRemaining.value, false, null, 'Registrar Abono');
+        emit('register-payment', {
+            orderId: selectedOrderId.value,
+            amount: orderRemaining.value,
+            lockAmount: false,
+            title: 'Registrar Abono',
+        });
         return;
     }
-    // Para planes MSI/Contado, usar liquidación total via el nuevo endpoint
-    emit('open-payment', selectedOrderId.value, orderRemaining.value, true, null, 'Liquidar Servicio', null, true);
+
+    emit('register-payment', {
+        orderId: selectedOrderId.value,
+        amount: orderRemaining.value,
+        lockAmount: true,
+        liquidate: true,
+        title: 'Liquidar Servicio',
+    });
 };
 
 // --- ACTUALIZAR PLAN DE PAGO ---
@@ -465,7 +539,7 @@ const paymentColumns = [
         title: 'Fecha', key: 'payment_date', width: 155,
         render: (row) => h('div', { class: 'flex items-center gap-1.5' }, [
             h('span', { class: 'text-xs' }, formatDate(row.payment_date)),
-            isAdmin.value
+            canEditPayments.value && !row.is_pending_reception
                 ? h(NTooltip, null, {
                     trigger: () => h(NButton, {
                         text: true, size: 'tiny', type: 'primary',
@@ -516,6 +590,55 @@ const paymentColumns = [
         }
     },
     {
+        title: 'Confirmación',
+        key: 'confirmation',
+        width: 170,
+        align: 'center',
+        render(row) {
+            const reception = row.payment_reception;
+
+            if (!reception) {
+                return h(NTooltip, null, {
+                    trigger: () => h(NButton, {
+                        size: 'small',
+                        secondary: true,
+                        onClick: (event) => {
+                            event.stopPropagation();
+                            openPaymentConfirmation(row);
+                        },
+                    }, {
+                        icon: () => h(NIcon, null, { default: () => h(EyeOutline) }),
+                        default: () => 'Ver',
+                    }),
+                    default: () => 'Sin información de confirmación',
+                });
+            }
+
+            const isConfirmed = reception.status === 'confirmado';
+
+            return h('div', { class: 'flex flex-col items-center gap-1' }, [
+                h(NTag, {
+                    type: reception.status_color || 'default',
+                    size: 'tiny',
+                    round: true,
+                    bordered: false,
+                }, { default: () => reception.status_label }),
+                h(NButton, {
+                    size: 'tiny',
+                    secondary: true,
+                    type: isConfirmed ? 'default' : 'primary',
+                    onClick: (event) => {
+                        event.stopPropagation();
+                        openPaymentConfirmation(row);
+                    },
+                }, {
+                    icon: () => h(NIcon, null, { default: () => h(EyeOutline) }),
+                    default: () => (isConfirmed ? 'Ver' : 'Ver flujo'),
+                }),
+            ]);
+        }
+    },
+    {
         title: '',
         key: 'actions',
         width: 100,
@@ -541,13 +664,18 @@ const paymentColumns = [
 ];
 
 // --- Calcular totales ---
-// El interés moratorio se registra aparte (interest_amount) y NO descuenta el saldo
+// El interés moratorio se registra aparte (interest_amount) y NO descuenta el saldo.
+// Las recepciones pendientes de confirmación no cuentan para los totales todavía.
 const orderTotalPaid = computed(() => {
-    return orderPayments.value.reduce((sum, p) => sum + parseFloat(p.amount || 0) - parseFloat(p.interest_amount || 0), 0);
+    return orderPayments.value
+        .filter((p) => !p.is_pending_reception)
+        .reduce((sum, p) => sum + parseFloat(p.amount || 0) - parseFloat(p.interest_amount || 0), 0);
 });
 
 const orderInterestCollected = computed(() => {
-    return orderPayments.value.reduce((sum, p) => sum + parseFloat(p.interest_amount || 0), 0);
+    return orderPayments.value
+        .filter((p) => !p.is_pending_reception)
+        .reduce((sum, p) => sum + parseFloat(p.interest_amount || 0), 0);
 });
 
 const orderRemaining = computed(() => {
@@ -704,25 +832,38 @@ const deletePaymentLabel = (payment) => {
 };
 
 const openDeletePayment = (payment) => {
-    if (!payment?.id) return;
+    if (!payment || !payment.id) return;
     paymentToDelete.value = payment;
     showDeleteModal.value = true;
 };
 
 const confirmDeletePayment = () => {
-    if (!paymentToDelete.value?.id) return;
+    if (!paymentToDelete.value) return;
+
+    const row = paymentToDelete.value;
+    const isPendingReception = Boolean(row.is_pending_reception);
+    const deleteUrl = isPendingReception
+        ? route('payment-receptions.destroy', row.reception_id)
+        : route('payments.destroy', row.id);
+
     deletingPayment.value = true;
-    router.delete(route('payments.destroy', paymentToDelete.value.id), {
+    router.delete(deleteUrl, {
         preserveScroll: true,
         onSuccess: () => {
-            notification.success({ title: 'Eliminado', content: 'El abono y su comprobante fueron eliminados. La cuota vinculada volvió a quedar pendiente y podrás registrar el pago nuevamente.', duration: 4000 });
+            notification.success({
+                title: 'Eliminado',
+                content: isPendingReception
+                    ? 'La recepción y sus firmas fueron eliminadas. Podrás registrar el pago nuevamente.'
+                    : 'El abono, su comprobante y su confirmación fueron eliminados. La cuota vinculada volvió a quedar pendiente y podrás registrar el pago nuevamente.',
+                duration: 4000,
+            });
             showDeleteModal.value = false;
             paymentToDelete.value = null;
             refreshProjection();
             emit('refresh');
         },
         onError: (errors) => {
-            const msg = errors?.delete || 'No se pudo eliminar el abono. Verifica que tengas permiso payments.delete.';
+            const msg = errors?.delete || 'No se pudo eliminar el pago. Verifica que tengas permiso payments.delete.';
             notification.error({ title: 'Error', content: msg, duration: 4000 });
         },
         onFinish: () => {
@@ -789,7 +930,7 @@ const saveProjection = async () => {
 </script>
 
 <template>
-    <div class="space-y-5">
+    <div ref="detailCardRef" class="space-y-5">
         <!-- TARJETA: DETALLE DE SERVICIO -->
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-6">
         <!-- ENCABEZADO: SELECTOR DE ORDEN + BOTÓN NUEVA ORDEN -->
@@ -806,14 +947,14 @@ const saveProjection = async () => {
                     class="w-full sm:max-w-md"
                 />
                 <div class="sm:ml-auto flex items-center gap-1.5 flex-wrap">
-                    <n-button
+                    <!-- <n-button
                         type="primary" secondary size="small"
                         :disabled="!selectedOrder"
                         @click="emit('register-payment', selectedOrderId)"
                     >
                         <template #icon><n-icon><CashOutline /></n-icon></template>
                         Registrar pago
-                    </n-button>
+                    </n-button> -->
                     <PermissionTooltip permission="service_orders.create" placement="bottom" :size="12" />
                     <n-button
                         v-if="hasPermission('service_orders.create')"
@@ -1254,7 +1395,7 @@ const saveProjection = async () => {
                 </div>
 
                 <div class="-mx-2 sm:mx-0 overflow-x-auto">
-                    <div class="min-w-[500px] sm:min-w-full">
+                    <div class="min-w-[620px] sm:min-w-full">
                         <n-data-table
                             v-if="orderPayments.length"
                             :columns="paymentColumns"
@@ -1600,7 +1741,7 @@ const saveProjection = async () => {
         >
             <n-card
                 style="width: 500px; border-radius: 0.75rem;"
-                title="Eliminar Abono"
+                :title="paymentToDelete?.is_pending_reception ? 'Eliminar recepción de pago' : 'Eliminar Abono'"
                 :bordered="false"
                 size="small"
             >
@@ -1614,13 +1755,16 @@ const saveProjection = async () => {
                     <n-alert type="error" :bordered="false" class="mb-4">
                         <template #icon><n-icon><AlertCircleOutline /></n-icon></template>
                         <p class="text-sm">
-                            <strong>¡Atención!</strong> Se eliminará de forma permanente el registro del abono de
+                            <strong>¡Atención!</strong> Se eliminará de forma permanente
+                            {{ paymentToDelete.is_pending_reception ? 'la recepción del pago' : 'el registro del abono' }} de
                             <strong>{{ deletePaymentLabel(paymentToDelete).amount }}</strong>
                             del <strong>{{ deletePaymentLabel(paymentToDelete).date }}</strong>
                             <template v-if="paymentToDelete.notes"> (<em>{{ paymentToDelete.notes }}</em>)</template>.
                         </p>
                         <p class="text-xs mt-2 leading-relaxed">
                             Esto incluye <strong>su comprobante / evidencia adjunta</strong>.
+                            Si el pago proviene del flujo de confirmación (recepción con firmas), también se
+                            eliminará esa recepción y sus firmas para que puedas registrar un pago correcto.
                             Las cuotas que fueron marcadas como pagadas por este abono volverán a
                             estado <strong>pendiente</strong> y el saldo de la orden se actualizará.
                             Esta acción <strong>no se puede deshacer</strong>.
@@ -1629,7 +1773,7 @@ const saveProjection = async () => {
 
                     <div class="bg-gray-50 rounded-lg p-3 text-xs text-gray-600 space-y-1.5 border border-gray-100">
                         <div class="flex justify-between">
-                            <span>Monto del abono:</span>
+                            <span>{{ paymentToDelete.is_pending_reception ? 'Monto recibido:' : 'Monto del abono:' }}</span>
                             <span class="font-bold text-gray-800">{{ deletePaymentLabel(paymentToDelete).amount }}</span>
                         </div>
                         <div class="flex justify-between">
@@ -1652,12 +1796,22 @@ const saveProjection = async () => {
                         <n-button @click="closeDeleteModal" :disabled="deletingPayment">Cancelar</n-button>
                         <n-button type="error" @click="confirmDeletePayment" :loading="deletingPayment">
                             <template #icon><n-icon><TrashOutline /></n-icon></template>
-                            Sí, eliminar abono
+                            Sí, eliminar
                         </n-button>
                     </div>
                 </template>
             </n-card>
         </n-modal>
+
+        <!-- MODAL: CONFIRMACIÓN DEL PAGO (mismo flujo de la sección Confirmación de pagos) -->
+        <PaymentReceptionConfirmModal
+            v-model:show="showPaymentConfirmationModal"
+            :reception="confirmationReception"
+            :payment="confirmationPayment"
+            :client="client"
+            :service-order="selectedOrder"
+            @updated="onPaymentConfirmationUpdated"
+        />
     </div>
 </template>
 

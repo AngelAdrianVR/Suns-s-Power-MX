@@ -98,6 +98,46 @@ class PaymentReceptionController extends Controller
     }
 
     /**
+     * Últimas 15 órdenes de servicio con saldo pendiente (para el selector del modal de pago).
+     */
+    public function recentOrders()
+    {
+        $orders = ServiceOrder::query()
+            ->where('branch_id', $this->branchId())
+            ->whereNotIn('status', ['Cotización', 'Cancelado'])
+            ->with(['client.contacts'])
+            ->withSum('payments', 'amount')
+            ->withSum('payments as total_interest', 'interest_amount')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit(60)
+            ->get()
+            ->map(function (ServiceOrder $order) {
+                $paid = (float) ($order->payments_sum_amount ?? 0) - (float) ($order->total_interest ?? 0);
+                $pending = max(0, (float) $order->total_amount - $paid);
+                $contact = $order->client?->contacts?->firstWhere('is_primary', true)
+                    ?? $order->client?->contacts?->first();
+
+                return [
+                    'order_id' => $order->id,
+                    'identifier' => 'OS #'.$order->id,
+                    'pending_balance' => round($pending, 2),
+                    'client' => $order->client ? [
+                        'id' => $order->client->id,
+                        'name' => $order->client->name,
+                        'tax_id' => $order->client->tax_id,
+                        'phone' => $contact?->phone,
+                    ] : null,
+                ];
+            })
+            ->filter(fn (array $row) => $row['client'] !== null && $row['pending_balance'] > 1)
+            ->take(15)
+            ->values();
+
+        return response()->json($orders);
+    }
+
+    /**
      * Vista "Confirmación de pagos" (Cobranza): listado de pagos confirmados y por confirmar
      * con filtros por cliente, usuario que registró, rango de fechas y estatus.
      */
@@ -221,18 +261,22 @@ class PaymentReceptionController extends Controller
 
         $validated = $request->validate([
             'service_order_id' => ['required', 'exists:service_orders,id'],
+            'payment_installment_id' => ['nullable', 'integer', 'exists:payment_installments,id'],
+            'liquidate' => ['nullable', 'boolean'],
             'amount' => ['required', 'numeric', 'min:1'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'signature' => ['required', 'string'],
-            'photo' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+            'photo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
         ], [
             'service_order_id.required' => 'Selecciona la orden de servicio a la que pertenece el pago.',
             'amount.required' => 'Ingresa el monto recibido.',
             'amount.min' => 'El monto debe ser mayor a cero.',
             'signature.required' => 'La firma digital es obligatoria para registrar la recepción.',
+            'photo.required' => 'La foto del efectivo o comprobante es obligatoria.',
             'photo.image' => 'La foto debe ser una imagen válida.',
             'photo.mimes' => 'La foto debe ser una imagen JPG, PNG o WEBP.',
             'photo.max' => 'La foto no debe superar 8 MB.',
+            'payment_installment_id.exists' => 'La cuota proyectada seleccionada no existe.',
         ]);
 
         $order = ServiceOrder::query()
@@ -252,19 +296,75 @@ class PaymentReceptionController extends Controller
             ]);
         }
 
+        $installment = null;
+        if (! empty($validated['payment_installment_id'])) {
+            $installment = $order->paymentInstallments()
+                ->whereKey($validated['payment_installment_id'])
+                ->first();
+
+            if (! $installment) {
+                throw ValidationException::withMessages([
+                    'payment_installment_id' => 'La cuota proyectada no pertenece a la orden de servicio seleccionada.',
+                ]);
+            }
+
+            if ($installment->payment_id || in_array($installment->status, ['paid', 'on_time'], true)) {
+                throw ValidationException::withMessages([
+                    'payment_installment_id' => 'La cuota proyectada seleccionada ya fue pagada.',
+                ]);
+            }
+        }
+
+        $liquidate = (bool) ($validated['liquidate'] ?? false);
+
+        if ($liquidate && ! $installment) {
+            $pendingCount = $order->paymentInstallments()
+                ->whereNull('payment_id')
+                ->whereNotIn('status', ['paid', 'on_time'])
+                ->count();
+
+            if ($pendingCount === 0) {
+                throw ValidationException::withMessages([
+                    'liquidate' => 'La orden no tiene cuotas pendientes por liquidar.',
+                ]);
+            }
+        }
+
+        // Evitar recepciones duplicadas mientras una está pendiente de confirmación.
+        $pendingReceptions = PaymentReception::query()
+            ->where('service_order_id', $order->id)
+            ->whereNull('payment_id')
+            ->where('status', '!=', PaymentReception::STATUS_CONFIRMED);
+
+        if ($installment) {
+            if ((clone $pendingReceptions)->where('payment_installment_id', $installment->id)->exists()) {
+                throw ValidationException::withMessages([
+                    'payment_installment_id' => 'Ya existe una recepción pendiente de confirmación para esta cuota.',
+                ]);
+            }
+        } elseif ($liquidate) {
+            if ((clone $pendingReceptions)->where('is_liquidation', true)->exists()) {
+                throw ValidationException::withMessages([
+                    'liquidate' => 'Ya existe una recepción de liquidación pendiente de confirmación para esta orden.',
+                ]);
+            }
+        }
+
         $photoPath = null;
         if ($request->hasFile('photo')) {
             $photoPath = $request->file('photo')->store('payment-receptions/photos', 'public');
         }
 
         try {
-            $reception = DB::transaction(function () use ($validated, $order, $user, $branchId, $photoPath) {
+            $reception = DB::transaction(function () use ($validated, $order, $user, $branchId, $photoPath, $installment, $liquidate) {
                 $reception = PaymentReception::create([
                     'branch_id' => $branchId,
                     'client_id' => $order->client_id,
                     'service_order_id' => $order->id,
+                    'payment_installment_id' => $installment?->id,
                     'amount' => $validated['amount'],
                     'method' => 'Efectivo',
+                    'is_liquidation' => $liquidate,
                     'payment_date' => now()->toDateString(),
                     'status' => PaymentReception::STATUS_RECEIVED,
                     'received_by' => $user->id,
@@ -292,7 +392,7 @@ class PaymentReceptionController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Recepción registrada. El pago pasa a Gerencia para la confirmación de Gerente Comercial y Gerente de Operaciones.',
+            'message' => 'Recepción registrada. El pago pasa a Gerencia para su confirmación (basta la firma de un gerente).',
             'payment_reception' => $reception->fresh()->presentFor($user),
         ], 201);
     }
@@ -311,9 +411,54 @@ class PaymentReceptionController extends Controller
     }
 
     /**
+     * Elimina una recepción pendiente (sin pago registrado) y revierte sus firmas y foto.
+     * Cuando Gerencia ya confirmó y existe un Payment, debe eliminarse desde el historial de pagos.
+     */
+    public function destroy(Request $request, PaymentReception $paymentReception)
+    {
+        $user = $request->user();
+
+        abort_unless(
+            $user && ($user->hasPermissionTo('payments.delete') || $user->hasPermissionTo('payments.edit')),
+            403,
+            'No tienes permiso para eliminar pagos.'
+        );
+
+        $this->ensureAccess($paymentReception);
+
+        if ($paymentReception->payment_id) {
+            return redirect()->back()->with(
+                'error',
+                'El pago ya fue confirmado por Gerencia. Elimínalo desde el historial de pagos.'
+            );
+        }
+
+        DB::transaction(function () use ($paymentReception) {
+            $paymentReception->load('signatures');
+
+            foreach ($paymentReception->signatures as $signature) {
+                if ($signature->signature_path) {
+                    Storage::disk('public')->delete($signature->signature_path);
+                }
+            }
+
+            if ($paymentReception->photo_path) {
+                Storage::disk('public')->delete($paymentReception->photo_path);
+            }
+
+            $paymentReception->delete();
+        });
+
+        return redirect()->back()->with(
+            'success',
+            'Recepción eliminada correctamente junto con sus firmas y foto. Ya puedes registrar un pago nuevo.'
+        );
+    }
+
+    /**
      * Paso 2: Confirmación de Gerencia.
-     * Requiere la firma de un usuario con rol Gerente Comercial y la de un usuario
-     * con rol Gerente de Operaciones; cada uno indica si el monto coincide.
+     * Basta la firma de un usuario con rol Gerente Comercial o Gerente de Operaciones;
+     * al firmar indica si el monto coincide y el pago continúa con Director General.
      */
     public function confirmManagement(Request $request, PaymentReception $paymentReception)
     {
@@ -327,8 +472,12 @@ class PaymentReceptionController extends Controller
         $availableRoles = $paymentReception->managementRolesForUser($user);
 
         if (empty($availableRoles)) {
-            if (! ($user->isGerenteComercial() || $user->isGerenteOperaciones())) {
-                return $this->fail('Solo usuarios con rol Gerente Comercial o Gerente de Operaciones pueden confirmar y firmar este paso.', 403);
+            if (! $user->checkPermissionTo('collection.confirm_receptions')) {
+                return $this->fail('Solo usuarios con permiso para confirmar recepciones pueden confirmar y firmar este paso.', 403);
+            }
+
+            if ($paymentReception->hasManagementSignature()) {
+                return $this->fail('La confirmación de Gerencia ya fue registrada. El pago pasa a Director General.');
             }
 
             $alreadySigned = $paymentReception->signatures
@@ -336,7 +485,7 @@ class PaymentReceptionController extends Controller
                 ->contains(fn (PaymentReceptionSignature $signature) => (int) $signature->user_id === (int) $user->id);
 
             if ($alreadySigned) {
-                return $this->fail('Ya firmaste una confirmación de Gerencia en este pago. La otra firma debe realizarla un usuario con el rol pendiente.');
+                return $this->fail('Ya firmaste una confirmación de Gerencia en este pago.');
             }
 
             return $this->fail('El rol que te corresponde ya firmó su confirmación para este pago.');
@@ -391,6 +540,17 @@ class PaymentReceptionController extends Controller
                 ]);
             }
 
+            $order = ServiceOrder::query()
+                ->where('branch_id', $fresh->branch_id)
+                ->whereKey($fresh->service_order_id)
+                ->first();
+
+            if (! $order) {
+                throw ValidationException::withMessages([
+                    'service_order_id' => 'La orden de servicio ya no está disponible para registrar el pago.',
+                ]);
+            }
+
             $this->createSignature(
                 $fresh,
                 $user,
@@ -402,14 +562,6 @@ class PaymentReceptionController extends Controller
             );
 
             $fresh->load('signatures.user');
-
-            if (! empty($fresh->pendingManagementRoles())) {
-                if ($fresh->status !== PaymentReception::STATUS_RECEIVED) {
-                    $fresh->update(['status' => PaymentReception::STATUS_RECEIVED]);
-                }
-
-                return;
-            }
 
             $managementSignatures = $fresh->signatures->filter(
                 fn (PaymentReceptionSignature $signature) => in_array($signature->action, array_values(PaymentReceptionSignature::MANAGEMENT_ACTION_BY_ROLE), true)
@@ -426,6 +578,9 @@ class PaymentReceptionController extends Controller
                     'verified_at' => now(),
                     'status' => PaymentReception::STATUS_PENDING_CONFIRMATION,
                 ]);
+
+                // Al confirmar Gerencia el pago se registra y surte efecto en saldos/estado de cuenta.
+                $this->ensurePaymentForReception($fresh, $order);
             } else {
                 $reasons = $mismatchSignatures
                     ->map(fn (PaymentReceptionSignature $signature) => $signature->notes
@@ -448,7 +603,7 @@ class PaymentReceptionController extends Controller
         $updated = $paymentReception->fresh()->presentFor($user);
 
         $message = match ($updated['status']) {
-            PaymentReception::STATUS_PENDING_CONFIRMATION => 'Gerencia confirmó que el monto coincide. El pago quedó pendiente de confirmación de recibido por Director General.',
+            PaymentReception::STATUS_PENDING_CONFIRMATION => 'Gerencia confirmó que el monto coincide. El pago quedó registrado y pendiente de confirmación de recibido por Director General.',
             PaymentReception::STATUS_IRREGULARITY => 'Irregularidad registrada con fecha y hora. Director General debe resolverla.',
             default => 'Confirmación de '.$roleLabel.' registrada. Falta: '.$updated['next_step'].'.',
         };
@@ -516,7 +671,7 @@ class PaymentReceptionController extends Controller
 
     /**
      * Paso 4: Director General confirma el recibido.
-     * Al confirmar se crea el Payment real y el efectivo queda confirmado.
+     * El Payment ya quedó registrado al crear la recepción; aquí solo se confirma.
      */
     public function confirm(Request $request, PaymentReception $paymentReception)
     {
@@ -569,28 +724,7 @@ class PaymentReceptionController extends Controller
                 'Director General'
             );
 
-            $payment = Payment::create([
-                'branch_id' => $fresh->branch_id,
-                'client_id' => $fresh->client_id,
-                'service_order_id' => $fresh->service_order_id,
-                'installment_number' => null,
-                'amount' => $fresh->amount,
-                'interest_amount' => 0,
-                'payment_date' => $fresh->payment_date ? $fresh->payment_date->toDateString() : now()->toDateString(),
-                'method' => $fresh->method ?: 'Efectivo',
-                'reference' => 'Recepción #'.$fresh->id,
-                'notes' => 'Pago en efectivo confirmado (Recepción #'.$fresh->id.')'
-                    .($fresh->notes ? ' · '.$fresh->notes : ''),
-            ]);
-
-            $this->attachPaymentReceipt($payment, $fresh);
-
-            $installment = $this->resolveProjectedInstallment($order, (float) $fresh->amount);
-            if ($installment && ! $installment->payment_id) {
-                $installment->markAsPaid($payment);
-                $installment->recalculateStatus();
-                $payment->update(['installment_number' => $installment->installment_number]);
-            }
+            $payment = $this->ensurePaymentForReception($fresh, $order);
 
             $fresh->update([
                 'payment_id' => $payment->id,
@@ -605,6 +739,125 @@ class PaymentReceptionController extends Controller
             'message' => 'Efectivo confirmado. El pago quedó registrado en el cliente y la orden.',
             'payment_reception' => $paymentReception->fresh()->presentFor($user),
         ]);
+    }
+
+    /**
+     * Garantiza que la recepción tenga su Payment registrado.
+     * Se crea cuando Gerencia confirma el monto (o Director General en el caso especial BBVA a BBVA).
+     */
+    private function ensurePaymentForReception(PaymentReception $reception, ServiceOrder $order): Payment
+    {
+        if ($reception->payment_id) {
+            $existing = Payment::query()->whereKey($reception->payment_id)->first();
+
+            if ($existing) {
+                return $existing;
+            }
+        }
+
+        $payment = $this->createPaymentForReception($reception, $order);
+        $this->attachPaymentReceipt($payment, $reception);
+
+        return $payment;
+    }
+
+    /**
+     * Crea el Payment real de una recepción y lo aplica a las cuotas proyectadas.
+     */
+    private function createPaymentForReception(PaymentReception $reception, ServiceOrder $order): Payment
+    {
+        $liquidate = (bool) $reception->is_liquidation;
+        $amount = round((float) $reception->amount, 2);
+        $interestAmount = 0.0;
+        $installmentNumber = null;
+        $singleInstallment = null;
+        $installmentsToPay = collect();
+
+        if ($reception->payment_installment_id) {
+            $linked = PaymentInstallment::query()
+                ->where('service_order_id', $order->id)
+                ->whereKey($reception->payment_installment_id)
+                ->first();
+
+            if ($linked && ! $linked->payment_id) {
+                $singleInstallment = $linked;
+                $installmentNumber = $linked->installment_number;
+                $interestAmount = max(0, round($amount - (float) $linked->amount, 2));
+            }
+        } elseif ($liquidate) {
+            $installmentsToPay = $order->paymentInstallments()
+                ->whereNull('payment_id')
+                ->whereNotIn('status', ['paid', 'on_time'])
+                ->orderBy('installment_number')
+                ->get();
+
+            if ($installmentsToPay->isNotEmpty()) {
+                $totalPending = round((float) $installmentsToPay->sum('amount'), 2);
+                $pendingInterest = 0.0;
+
+                foreach ($installmentsToPay as $inst) {
+                    $inst->recalculateStatus();
+                    if ($inst->apply_interest !== false) {
+                        $pendingInterest += $inst->calculateInterest();
+                    }
+                }
+
+                $excess = max(0, round($amount - $totalPending, 2));
+                $interestAmount = min($excess, round($pendingInterest, 2));
+            }
+        } else {
+            $matched = $this->resolveProjectedInstallment($order, $amount);
+
+            if ($matched && ! $matched->payment_id) {
+                $singleInstallment = $matched;
+                $installmentNumber = $matched->installment_number;
+                $interestAmount = max(0, round($amount - (float) $matched->amount, 2));
+            }
+        }
+
+        $payment = Payment::create([
+            'branch_id' => $reception->branch_id,
+            'client_id' => $reception->client_id,
+            'service_order_id' => $reception->service_order_id,
+            'installment_number' => $installmentNumber,
+            'amount' => $amount,
+            'interest_amount' => $interestAmount,
+            'payment_date' => $reception->payment_date ? $reception->payment_date->toDateString() : now()->toDateString(),
+            'method' => $reception->method ?: 'Efectivo',
+            'reference' => 'Recepción #'.$reception->id,
+            'notes' => $reception->notes,
+        ]);
+
+        if ($singleInstallment) {
+            $singleInstallment->markAsPaid($payment);
+            $singleInstallment->recalculateStatus();
+        } elseif ($installmentsToPay->isNotEmpty()) {
+            // Liquidación: distribuir el principal entre todas las cuotas pendientes.
+            $remaining = round($amount - $interestAmount, 2);
+
+            foreach ($installmentsToPay as $inst) {
+                if ($remaining <= 0) {
+                    break;
+                }
+
+                $allocated = min((float) $inst->amount, $remaining);
+                $inst->update([
+                    'status' => 'paid',
+                    'paid_amount' => $allocated,
+                    'paid_date' => $payment->payment_date,
+                    'payment_id' => $payment->id,
+                ]);
+                $remaining = round($remaining - $allocated, 2);
+            }
+
+            if ($remaining > 0) {
+                $installmentsToPay->last()->increment('paid_amount', $remaining);
+            }
+        }
+
+        $reception->update(['payment_id' => $payment->id]);
+
+        return $payment;
     }
 
     private function attachPaymentReceipt(Payment $payment, PaymentReception $reception): void
