@@ -5,7 +5,8 @@ import { Head, useForm, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { 
     NCard, NButton, NIcon, NTag, NDataTable, NModal, NForm, NFormItem, NInput, NGrid, NGi, 
-    NTabs, NTabPane, NSwitch, NSpace, NDivider, NCollapse, NCollapseItem, createDiscreteApi, NPopconfirm, NSelect
+    NTabs, NTabPane, NSwitch, NSpace, NDivider, NCollapse, NCollapseItem, createDiscreteApi, NPopconfirm, NSelect,
+    NAvatar, NTooltip
 } from 'naive-ui';
 import { 
     ShieldCheckmarkOutline, AddOutline, CreateOutline, TrashOutline, 
@@ -26,9 +27,57 @@ const { notification } = createDiscreteApi(['notification']);
 const showRoleModal = ref(false);
 const editingRole = ref(null);
 
+const userInitials = (name) => {
+    const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return '?';
+    return (words[0][0] + (words[1]?.[0] || '')).toUpperCase();
+};
+
+const renderRoleUsers = (row) => {
+    const users = row.users || [];
+
+    if (!users.length) {
+        return h('span', { class: 'text-xs italic text-gray-400' }, 'Sin usuarios');
+    }
+
+    const maxVisible = 4;
+    const visible = users.slice(0, maxVisible);
+    const hidden = users.slice(maxVisible);
+
+    const avatars = visible.map(user => h(NTooltip, { placement: 'top', trigger: 'hover' }, {
+        trigger: () => h(NAvatar, {
+            round: true,
+            size: 'small',
+            src: user.profile_photo_url,
+            class: 'ring-2 ring-white'
+        }, { default: () => userInitials(user.name) }),
+        default: () => user.name
+    }));
+
+    if (hidden.length) {
+        avatars.push(h(NTooltip, { placement: 'top', trigger: 'hover' }, {
+            trigger: () => h(NAvatar, {
+                round: true,
+                size: 'small',
+                class: 'ring-2 ring-white bg-gray-200 text-[10px] font-bold text-gray-600'
+            }, { default: () => `+${hidden.length}` }),
+            default: () => hidden.map(user => user.name).join(', ')
+        }));
+    }
+
+    return h('div', { class: 'flex items-center -space-x-2' }, avatars);
+};
+
 const roleColumns = [
     { title: 'ID', key: 'id', width: 60, align: 'center' },
     { title: 'Nombre del Rol', key: 'name', sorter: 'default' },
+    {
+        title: 'Usuarios',
+        key: 'users',
+        width: 170,
+        sorter: (a, b) => (a.users_count || 0) - (b.users_count || 0),
+        render: renderRoleUsers
+    },
     { 
         title: 'Permisos Asignados', 
         key: 'permissions_count',

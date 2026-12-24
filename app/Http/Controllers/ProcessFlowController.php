@@ -15,13 +15,11 @@ class ProcessFlowController extends Controller
     {
         $user = Auth::user();
 
-        $isAdmin = $user && $user->roles
-            ->pluck('name')
-            ->map(fn ($role) => mb_strtolower($role))
-            ->intersect(['admin', 'administrador', 'super admin', 'gerente'])
-            ->isNotEmpty();
-
-        abort_unless($isAdmin, 403, 'Solo los administradores pueden ver el diagrama de procesos.');
+        abort_unless(
+            $user && $user->checkPermissionTo('settings.general'),
+            403,
+            'No tienes permiso para ver el diagrama de procesos.'
+        );
 
         return Inertia::render('Setting/ProcessFlow/Index');
     }

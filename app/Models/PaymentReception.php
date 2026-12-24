@@ -50,9 +50,11 @@ class PaymentReception extends Model
         'branch_id',
         'client_id',
         'service_order_id',
+        'payment_installment_id',
         'payment_id',
         'amount',
         'method',
+        'is_liquidation',
         'payment_date',
         'status',
         'received_by',
@@ -74,6 +76,7 @@ class PaymentReception extends Model
     protected $casts = [
         'amount' => 'decimal:2',
         'payment_date' => 'date',
+        'is_liquidation' => 'boolean',
         'amount_matches' => 'boolean',
         'verified_at' => 'datetime',
         'irregularity_registered_at' => 'datetime',
@@ -94,6 +97,11 @@ class PaymentReception extends Model
     public function payment(): BelongsTo
     {
         return $this->belongsTo(Payment::class);
+    }
+
+    public function paymentInstallment(): BelongsTo
+    {
+        return $this->belongsTo(PaymentInstallment::class, 'payment_installment_id');
     }
 
     public function receivedBy(): BelongsTo
@@ -127,7 +135,8 @@ class PaymentReception extends Model
     }
 
     /**
-     * ¿El pago está pendiente de las confirmaciones de Gerencia (Comercial y Operaciones)?
+     * ¿El pago está pendiente de la confirmación de Gerencia?
+     * Basta la firma de Gerente Comercial o de Gerente de Operaciones.
      */
     public function isPendingManagement(): bool
     {
@@ -145,24 +154,28 @@ class PaymentReception extends Model
         return $this->signatures->firstWhere('action', $action);
     }
 
+    public function hasManagementSignature(): bool
+    {
+        return $this->signatures->contains(
+            fn (PaymentReceptionSignature $signature) => in_array(
+                $signature->action,
+                array_values(PaymentReceptionSignature::MANAGEMENT_ACTION_BY_ROLE),
+                true
+            )
+        );
+    }
+
     /**
-     * Roles de Gerencia que todavía deben firmar su confirmación.
+     * Roles de Gerencia que todavía pueden firmar su confirmación.
+     * Con una sola firma de Gerencia el paso queda cubierto.
      */
     public function pendingManagementRoles(): array
     {
-        if (! $this->isPendingManagement()) {
+        if (! $this->isPendingManagement() || $this->hasManagementSignature()) {
             return [];
         }
 
-        $pending = [];
-
-        foreach (array_keys(PaymentReceptionSignature::MANAGEMENT_ACTION_BY_ROLE) as $roleKey) {
-            if (! $this->managementSignature($roleKey)) {
-                $pending[] = $roleKey;
-            }
-        }
-
-        return $pending;
+        return array_keys(PaymentReceptionSignature::MANAGEMENT_ACTION_BY_ROLE);
     }
 
     /**
@@ -171,7 +184,7 @@ class PaymentReception extends Model
      */
     public function managementRolesForUser(?User $user): array
     {
-        if (! $user || ! $this->isPendingManagement()) {
+        if (! $user || ! $this->isPendingManagement() || $this->hasManagementSignature()) {
             return [];
         }
 
@@ -180,6 +193,11 @@ class PaymentReception extends Model
             ->contains(fn (PaymentReceptionSignature $signature) => (int) $signature->user_id === (int) $user->id);
 
         if ($alreadySignedByUser) {
+            return [];
+        }
+
+        // El acceso a la confirmación de Gerencia se controla con el permiso (no con el nombre del rol).
+        if (! $user->checkPermissionTo('collection.confirm_receptions')) {
             return [];
         }
 
@@ -193,6 +211,11 @@ class PaymentReception extends Model
             if ($roleKey === PaymentReceptionSignature::MANAGEMENT_ROLE_OPERACIONES && $user->isGerenteOperaciones()) {
                 $available[] = $roleKey;
             }
+        }
+
+        // Si los roles de Gerencia fueron renombrados, el permiso es suficiente.
+        if (empty($available)) {
+            $available = $this->pendingManagementRoles();
         }
 
         return $available;
@@ -247,7 +270,7 @@ class PaymentReception extends Model
                 $pending
             );
 
-            return 'Confirmación de '.implode(' y ', $labels);
+            return 'Confirmación de Gerencia ('.implode(' o ', $labels).')';
         }
 
         return match ($this->status) {
@@ -266,6 +289,7 @@ class PaymentReception extends Model
         $this->loadMissing([
             'client.contacts',
             'serviceOrder',
+            'paymentInstallment',
             'receivedBy',
             'verifiedBy',
             'irregularityResolvedBy',
@@ -310,6 +334,12 @@ class PaymentReception extends Model
             'notes' => $this->notes,
             'photo_url' => $this->photo_path ? Storage::disk('public')->url($this->photo_path) : null,
             'payment_id' => $this->payment_id,
+            'has_confirmation_info' => true,
+            'payment_installment' => $this->paymentInstallment ? [
+                'id' => $this->paymentInstallment->id,
+                'installment_number' => $this->paymentInstallment->installment_number,
+                'label' => $this->paymentInstallment->label,
+            ] : null,
             'client' => $this->client ? [
                 'id' => $this->client->id,
                 'name' => $this->client->name,

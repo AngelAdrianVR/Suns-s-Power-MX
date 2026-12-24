@@ -138,14 +138,10 @@ export default {
             const current = (routePattern) => route().current(routePattern);
             const user = this.$page.props.auth.user;
             const hasPermission = (permission) => this.$page.props.auth.permissions?.includes(permission);
-            const isAdmin = (this.$page.props.auth.roles || [])
-                .map((role) => role.toLowerCase())
-                .some((role) => ['admin', 'administrador', 'super admin', 'gerente'].includes(role));
             const receptionAlerts = this.$page.props.payment_reception_alerts || {};
             const pendingForMe = Number(receptionAlerts.pending_for_me || 0);
-            const canViewConfirmations = Boolean(receptionAlerts.can_view)
-                || hasPermission('collection.clients_debt')
-                || hasPermission('collection.create');
+            // Solo con el permiso "Ver todas las confirmaciones de pago" se muestra la sección.
+            const canViewConfirmations = Boolean(receptionAlerts.can_view);
 
             const icons = {
                 dashboard: '<svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>',
@@ -333,13 +329,13 @@ export default {
                     icon: icons.settings,
                     route: 'roles.index', 
                     active: current('roles.*') || current('task-templates.*') || current('service-documentation.*') || current('process-flow.*') || current('settings.*'), 
-                    show: hasPermission('roles.index') || hasPermission('task-templates.index') || hasPermission('service_documentation.config') || isAdmin,
+                    show: hasPermission('roles.index') || hasPermission('task-templates.index') || hasPermission('service_documentation.config') || hasPermission('settings.general'),
                     children: [
                         {
                             label: 'Generales',
                             route: 'settings.general.index',
                             active: current('settings.*'),
-                            show: hasPermission('settings.general') || isAdmin
+                            show: hasPermission('settings.general')
                         },
                         {
                             label: 'Roles y Permisos',
@@ -363,7 +359,7 @@ export default {
                             label: 'Diagrama de procesos',
                             route: 'process-flow.index',
                             active: current('process-flow.*'),
-                            show: isAdmin
+                            show: hasPermission('settings.general')
                         },
                     ]
                 },

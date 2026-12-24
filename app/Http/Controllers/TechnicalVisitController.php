@@ -143,7 +143,8 @@ class TechnicalVisitController extends Controller
         
         return Inertia::render('TechnicalVisits/Create', [
             'clients' => Client::where('branch_id', $branchId)->select('id', 'name')->orderBy('name')->get(),
-            'sales_reps' => User::role('Ventas')
+            // Vendedores: usuarios con permiso de ventas (no depende del nombre del rol)
+            'sales_reps' => User::havingPermission('sales.view_sales_amount')
                 ->where('id', '!=', 1)
                 ->where('branch_id', $branchId)
                 ->where('is_active', true)
@@ -269,7 +270,8 @@ class TechnicalVisitController extends Controller
         return Inertia::render('TechnicalVisits/Edit', [
             'visit' => $technicalVisit,
             'clients' => Client::where('branch_id', $branchId)->select('id', 'name')->orderBy('name')->get(),
-            'sales_reps' => User::role('Ventas')
+            // Vendedores: usuarios con permiso de ventas (no depende del nombre del rol)
+            'sales_reps' => User::havingPermission('sales.view_sales_amount')
                 ->where('id', '!=', 1)
                 ->where('branch_id', $branchId)
                 ->where('is_active', true)

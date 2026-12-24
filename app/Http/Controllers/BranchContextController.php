@@ -13,8 +13,11 @@ class BranchContextController extends Controller
             'branch_id' => 'required|exists:branches,id'
         ]);
 
-        // Aquí podrías validar si el usuario TIENE PERMISO de ver esa sucursal
-        // if (!auth()->user()->canAccessBranch($request->branch_id)) abort(403);
+        abort_unless(
+            $request->user() && $request->user()->checkPermissionTo('settings.general'),
+            403,
+            'No tienes permiso para cambiar de sucursal.'
+        );
 
         Session::put('current_branch_id', $request->branch_id);
 
