@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { 
@@ -7,13 +7,18 @@ import {
     NRadioGroup, NRadioButton, NInputNumber, createDiscreteApi 
 } from 'naive-ui';
 import { 
-    CheckmarkCircleOutline, ArrowForwardOutline, AlertCircleOutline, CheckboxOutline, OpenOutline
+    CheckmarkCircleOutline, ArrowForwardOutline, AlertCircleOutline, CheckboxOutline, OpenOutline, AddOutline, TrashOutline
 } from '@vicons/ionicons5';
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
+import ProductThumbButton from '@/Components/MyComponents/ProductThumbButton.vue';
+import ProductCategoryBrowser from '@/Components/MyComponents/ProductCategoryBrowser.vue';
+import TaxonomyFilterBar from '@/Components/MyComponents/TaxonomyFilterBar.vue';
+import { buildCategoriesFromProducts, productMatchesFilters } from '@/utils/productTaxonomy';
 import { usePermissions } from '@/Composables/usePermissions';
 
 const props = defineProps({
     orders: Object,
+    available_products: { type: Array, default: () => [] },
     filterStatus: String
 });
 
@@ -37,9 +42,142 @@ const showModal = ref(false);
 const selectedOrder = ref(null);
 const processing = ref(false);
 
+const reconciliationCategoryFilters = ref([]);
+const reconciliationSubcategoryFilters = ref([]);
+const reconciliationSearch = ref('');
+
+const reconciliationCategories = computed(() =>
+    buildCategoriesFromProducts(selectedOrder.value?.items_reconciliation || [])
+);
+
+const filteredReconciliationItems = computed(() =>
+    (selectedOrder.value?.items_reconciliation || []).filter((item) =>
+        productMatchesFilters(item, {
+            categoryIds: reconciliationCategoryFilters.value,
+            subcategoryIds: reconciliationSubcategoryFilters.value,
+            search: reconciliationSearch.value,
+        })
+    )
+);
+
+const reconciliationProductForItem = (item) => ({
+    id: item.product_id,
+    name: item.product_name,
+    sku: item.product_sku,
+    description: item.description,
+    category: item.category_name,
+    subcategory: item.subcategory_name,
+    image_url: item.image_url,
+    attachments: item.attachments || [],
+});
+
+// --- Agregar materiales adicionales al listado de conciliación ---
+const showAddMaterialModal = ref(false);
+const selectedProductIds = ref([]);
+const selectedUsedQuantities = ref({});
+const addMaterialError = ref('');
+
+const reconciliationAvailableProducts = computed(() => {
+    const existingIds = new Set(
+        (selectedOrder.value?.items_reconciliation || []).map((item) => String(item.product_id))
+    );
+
+    return (props.available_products || []).filter(
+        (product) => ! existingIds.has(String(product.id))
+    );
+});
+
+const selectedReconciliationProducts = computed(() =>
+    selectedProductIds.value
+        .map((id) => (props.available_products || []).find((product) => String(product.id) === String(id)))
+        .filter(Boolean)
+);
+
+const openAddMaterialModal = () => {
+    selectedProductIds.value = [];
+    selectedUsedQuantities.value = {};
+    addMaterialError.value = '';
+    showAddMaterialModal.value = true;
+};
+
+const handleAddSelectionChange = (ids) => {
+    const nextQuantities = {};
+    (ids || []).forEach((id) => {
+        const key = String(id);
+        nextQuantities[key] = selectedUsedQuantities.value[key] ?? 1;
+    });
+    selectedProductIds.value = ids || [];
+    selectedUsedQuantities.value = nextQuantities;
+    addMaterialError.value = '';
+};
+
+const removeSelectedReconciliationProduct = (productId) => {
+    handleAddSelectionChange(
+        selectedProductIds.value.filter((id) => String(id) !== String(productId))
+    );
+};
+
+const confirmAddReconciliationMaterials = () => {
+    if (selectedReconciliationProducts.value.length === 0) {
+        addMaterialError.value = 'Selecciona al menos un material de la lista.';
+        return;
+    }
+
+    const invalid = selectedReconciliationProducts.value.some((product) => {
+        const quantity = Number(selectedUsedQuantities.value[String(product.id)] || 0);
+        return ! quantity || quantity <= 0;
+    });
+
+    if (invalid) {
+        addMaterialError.value = 'Indica la cantidad usada de cada material.';
+        return;
+    }
+
+    const existingIds = new Set(
+        (selectedOrder.value?.items_reconciliation || []).map((item) => String(item.product_id))
+    );
+
+    selectedReconciliationProducts.value.forEach((product) => {
+        if (existingIds.has(String(product.id))) {
+            return;
+        }
+
+        const used = Number(selectedUsedQuantities.value[String(product.id)]);
+        selectedOrder.value.items_reconciliation.push({
+            id: null,
+            product_id: product.id,
+            product_name: product.name,
+            product_sku: product.sku,
+            description: product.description,
+            category_id: product.category_id,
+            category_name: product.category_name || 'Sin Categoría',
+            subcategory_id: product.subcategory_id,
+            subcategory_name: product.subcategory_name,
+            image_url: product.image_url || '',
+            attachments: product.attachments || [],
+            assigned: 0,
+            used,
+            difference: -used,
+            type: 'faltante',
+            is_new: true,
+        });
+        existingIds.add(String(product.id));
+    });
+
+    showAddMaterialModal.value = false;
+    notification.success({
+        title: 'Materiales agregados',
+        content: 'Los materiales se agregaron al listado de la conciliación.',
+        duration: 2500,
+    });
+};
+
 const openReconciliationModal = (order) => {
     // Clonamos profundamente el objeto para que si cerramos el modal sin guardar, no afecte la tabla de atrás
     selectedOrder.value = JSON.parse(JSON.stringify(order));
+    reconciliationCategoryFilters.value = [];
+    reconciliationSubcategoryFilters.value = [];
+    reconciliationSearch.value = '';
     showModal.value = true;
 };
 
@@ -188,7 +326,7 @@ const confirmReconciliation = () => {
 
         <!-- MODAL DE DETALLE DE CONCILIACIÓN -->
         <n-modal v-model:show="showModal" :mask-closable="false">
-            <n-card style="width: 800px" title="Detalle de Materiales Utilizados" :bordered="false" size="huge" closable @close="showModal = false">
+            <n-card style="width: 900px; max-width: 95vw;" title="Detalle de Materiales Utilizados" :bordered="false" size="huge" closable @close="showModal = false">
                 
                 <div v-if="selectedOrder" class="mb-4">
                     
@@ -205,11 +343,36 @@ const confirmReconciliation = () => {
                         </div>
                     </div>
 
+                    <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
+                        <div v-if="selectedOrder.items_reconciliation?.length" class="min-w-[260px] flex-1">
+                            <TaxonomyFilterBar
+                                v-model:category-ids="reconciliationCategoryFilters"
+                                v-model:subcategory-ids="reconciliationSubcategoryFilters"
+                                v-model:search="reconciliationSearch"
+                                :categories="reconciliationCategories"
+                                :total="selectedOrder.items_reconciliation.length"
+                                :matched="filteredReconciliationItems.length"
+                            />
+                        </div>
+
+                        <n-button
+                            v-if="filterStatus === 'pending'"
+                            type="primary"
+                            secondary
+                            size="small"
+                            @click="openAddMaterialModal"
+                        >
+                            <template #icon><n-icon><AddOutline /></n-icon></template>
+                            Agregar material
+                        </n-button>
+                    </div>
+
                     <div class="overflow-x-auto border border-gray-200 rounded-lg">
                         <table class="min-w-full divide-y divide-gray-200">
                             <thead class="bg-gray-50">
                                 <tr>
                                     <th class="px-4 py-2 text-left text-xs font-medium text-gray-500">Producto</th>
+                                    <th class="px-4 py-2 text-left text-xs font-medium text-gray-500">Categoría</th>
                                     <th class="px-4 py-2 text-center text-xs font-medium text-gray-500">Se le Asignó</th>
                                     <!-- Cabecera dinámica de la cantidad usada -->
                                     <th class="px-4 py-2 text-center text-xs font-bold" :class="filterStatus === 'pending' ? 'text-indigo-600' : 'text-green-700'">
@@ -219,9 +382,24 @@ const confirmReconciliation = () => {
                                 </tr>
                             </thead>
                             <tbody class="bg-white divide-y divide-gray-100">
-                                <tr v-for="item in selectedOrder.items_reconciliation" :key="item.id">
+                                <tr v-for="item in filteredReconciliationItems" :key="item.id ?? `new-${item.product_id}`">
                                     <td class="px-4 py-2 text-sm text-gray-800">
-                                        {{ item.product_name }} <br><span class="text-[10px] text-gray-400">{{ item.product_sku }}</span>
+                                        <div class="flex items-center gap-2">
+                                            <ProductThumbButton
+                                                :product="reconciliationProductForItem(item)"
+                                                :size="36"
+                                            />
+                                            <div>
+                                                <p class="font-semibold text-gray-800">{{ item.product_name }}</p>
+                                                <span class="text-[10px] text-gray-400">{{ item.product_sku }}</span>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="px-4 py-2 text-sm text-gray-600">
+                                        <div class="flex flex-col items-start gap-0.5">
+                                            <n-tag size="small" :bordered="false" type="info">{{ item.category_name }}</n-tag>
+                                            <span v-if="item.subcategory_name" class="text-[10px] text-indigo-500">{{ item.subcategory_name }}</span>
+                                        </div>
                                     </td>
                                     <td class="px-4 py-2 text-sm text-center text-gray-600 font-semibold">{{ item.assigned }}</td>
                                     <td class="px-4 py-2 text-center">
@@ -230,7 +408,7 @@ const confirmReconciliation = () => {
                                             v-if="filterStatus === 'pending'"
                                             v-model:value="item.used" 
                                             :min="0" 
-                                            :step="0.1" 
+                                            :step="1" 
                                             :precision="2"
                                             size="small" 
                                             class="w-28 mx-auto"
@@ -254,6 +432,11 @@ const confirmReconciliation = () => {
                                         <n-tag v-else type="default" size="small" :bordered="false">
                                             Exacto
                                         </n-tag>
+                                    </td>
+                                </tr>
+                                <tr v-if="!filteredReconciliationItems.length">
+                                    <td colspan="5" class="px-4 py-8">
+                                        <n-empty description="No hay materiales que coincidan con el filtro seleccionado." />
                                     </td>
                                 </tr>
                             </tbody>
@@ -282,6 +465,89 @@ const confirmReconciliation = () => {
                             <template #icon><n-icon><CheckboxOutline /></n-icon></template>
                             Aprobar y Ajustar Inventario
                         </n-button>
+                    </div>
+                </template>
+            </n-card>
+        </n-modal>
+
+        <!-- MODAL: Agregar material adicional a la conciliación -->
+        <n-modal v-model:show="showAddMaterialModal">
+            <n-card
+                style="width: 960px; max-width: 96vw;"
+                title="Agregar material al listado de conciliación"
+                :bordered="false"
+                size="huge"
+                role="dialog"
+                aria-modal="true"
+                closable
+                @close="showAddMaterialModal = false"
+            >
+                <div class="space-y-3">
+                    <div class="max-h-[38vh] overflow-y-auto pr-1">
+                        <ProductCategoryBrowser
+                            :products="reconciliationAvailableProducts"
+                            multiple
+                            :selected-ids="selectedProductIds"
+                            action-label="Seleccionar"
+                            search-placeholder="Buscar material por nombre o SKU..."
+                            empty-text="No hay productos disponibles para agregar."
+                            @update:selected-ids="handleAddSelectionChange"
+                        />
+                    </div>
+
+                    <div v-if="selectedReconciliationProducts.length" class="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
+                        <div class="mb-2 flex items-center justify-between">
+                            <p class="text-xs font-bold uppercase tracking-wide text-indigo-700">
+                                Materiales seleccionados ({{ selectedReconciliationProducts.length }})
+                            </p>
+                            <n-button size="tiny" quaternary @click="handleAddSelectionChange([])">Quitar todos</n-button>
+                        </div>
+                        <div class="max-h-48 space-y-2 overflow-y-auto pr-1">
+                            <div
+                                v-for="product in selectedReconciliationProducts"
+                                :key="product.id"
+                                class="flex items-center gap-2 rounded-lg border border-indigo-100 bg-white p-2"
+                            >
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate text-xs font-semibold text-gray-800">{{ product.name }}</p>
+                                    <p class="truncate text-[10px] font-mono text-gray-400">{{ product.sku }}</p>
+                                </div>
+                                <div class="flex flex-col items-end gap-0.5">
+                                    <span class="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Cantidad usada</span>
+                                    <n-input-number
+                                        v-model:value="selectedUsedQuantities[String(product.id)]"
+                                        :min="0.01"
+                                        :step="1"
+                                        :precision="2"
+                                        size="small"
+                                        style="width: 110px;"
+                                    />
+                                </div>
+                                <n-button circle quaternary type="error" size="small" @click="removeSelectedReconciliationProduct(product.id)">
+                                    <template #icon><n-icon><TrashOutline /></n-icon></template>
+                                </n-button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p v-if="addMaterialError" class="text-xs text-red-500">{{ addMaterialError }}</p>
+                </div>
+
+                <template #footer>
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs text-gray-400">
+                            {{ selectedReconciliationProducts.length ? `${selectedReconciliationProducts.length} material(es) seleccionado(s)` : 'Selecciona los materiales y define la cantidad usada.' }}
+                        </p>
+                        <div class="flex items-center gap-2">
+                            <n-button @click="showAddMaterialModal = false">Cancelar</n-button>
+                            <n-button
+                                type="primary"
+                                :disabled="selectedReconciliationProducts.length === 0"
+                                @click="confirmAddReconciliationMaterials"
+                            >
+                                Agregar ({{ selectedReconciliationProducts.length }})
+                            </n-button>
+                        </div>
                     </div>
                 </template>
             </n-card>

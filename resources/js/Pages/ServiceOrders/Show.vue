@@ -12,6 +12,9 @@ import OrderConditioningTab from './Components/OrderConditioningTab.vue';
 import OrderMonitoringTab from './Components/OrderMonitoringTab.vue';
 import ServiceDocumentationWizard from './Components/ServiceDocumentationWizard.vue';
 import PaymentReceptionModal from '@/Components/MyComponents/PaymentReceptionModal.vue';
+import ProductThumbButton from '@/Components/MyComponents/ProductThumbButton.vue';
+import TaxonomyFilterBar from '@/Components/MyComponents/TaxonomyFilterBar.vue';
+import { buildCategoriesFromProducts, productMatchesFilters } from '@/utils/productTaxonomy';
 
 import { 
     NButton, NTag, NCard, NTabs, NTabPane, 
@@ -32,6 +35,13 @@ const props = defineProps({
     stats: Object,
     assignable_users: Array,
     available_products: Array,
+    product_categories: { type: Array, default: () => [] },
+    breakdown: { type: Object, default: null },
+    material_history: { type: Array, default: () => [] },
+    can_manage_breakdown: { type: Boolean, default: false },
+    can_confirm_breakdown: { type: Boolean, default: false },
+    requires_breakdown_approval: { type: Boolean, default: false },
+    can_view_product_costs: { type: Boolean, default: false },
     can_view_financials: Boolean,
     documentation_steps: Array
 });
@@ -344,25 +354,81 @@ const completionForm = useForm({
     items: [],
     installation_notes: ''
 });
+const completionCategoryFilters = ref([]);
+const completionSubcategoryFilters = ref([]);
+const completionSearch = ref('');
+
+const completionCategories = computed(() => buildCategoriesFromProducts(completionForm.items));
+
+const filteredCompletionItems = computed(() =>
+    completionForm.items.filter((item) =>
+        productMatchesFilters(item, {
+            categoryIds: completionCategoryFilters.value,
+            subcategoryIds: completionSubcategoryFilters.value,
+            search: completionSearch.value,
+        })
+    )
+);
+
+const completionProductForItem = (item) => ({
+    id: item.product_id,
+    name: item.name,
+    sku: item.sku,
+    description: item.description,
+    category: item.category_name,
+    subcategory: item.subcategory_name,
+    image_url: item.image_url,
+    attachments: item.attachments || [],
+});
 
 const isPulseActive = ref(false);
+const reconcileButtonRef = ref(null);
+let pulseTimeout = null;
 
 const triggerPulse = () => {
     isPulseActive.value = true;
-    setTimeout(() => {
+    if (pulseTimeout) {
+        clearTimeout(pulseTimeout);
+    }
+    pulseTimeout = setTimeout(() => {
         isPulseActive.value = false;
+        pulseTimeout = null;
     }, 4000);
 };
 
+const highlightReconcileButton = () => {
+    triggerPulse();
+    const element = reconcileButtonRef.value?.$el ?? reconcileButtonRef.value;
+    if (element?.scrollIntoView) {
+        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+};
+
 const openMaterialReportModal = () => {
-    completionForm.items = props.order.items.map(item => ({
-        id: item.id,
-        name: item.product.name,
-        sku: item.product.sku,
-        category: item.product.category?.name || item.product.category || 'Sin categoría',
-        assigned_qty: item.quantity,
-        used_quantity: item.used_quantity !== null ? item.used_quantity : item.quantity
-    }));
+    completionForm.items = props.order.items.map(item => {
+        const product = item.product || {};
+        return {
+            id: item.id,
+            product_id: product.id ?? null,
+            name: product.name || 'Producto Eliminado',
+            sku: product.sku || 'N/A',
+            description: product.description || '',
+            image_url: product.image_url || '',
+            attachments: product.attachments || [],
+            category_id: product.category_id ?? null,
+            subcategory_id: product.subcategory_id ?? null,
+            category_name: product.category?.name ?? 'Sin categoría',
+            subcategory_name: product.subcategory?.name ?? null,
+            category: product.category?.name ?? 'Sin categoría',
+            assigned_qty: item.quantity,
+            used_quantity: item.used_quantity !== null ? item.used_quantity : item.quantity,
+            sale_price: product.sale_price,
+            purchase_price: product.purchase_price,
+        };
+    });
+    completionCategoryFilters.value = [];
+    completionSubcategoryFilters.value = [];
+    completionSearch.value = '';
     completionForm.installation_notes = '';
     showCompletionModal.value = true;
     isPulseActive.value = false; 
@@ -562,6 +628,7 @@ const handleDocumentationSelect = (key) => {
 
                 <div class="flex flex-wrap items-center gap-2">
                     <n-button
+                        ref="reconcileButtonRef"
                         @click="openMaterialReportModal"
                         :class="{'animate-attention': isPulseActive}"
                     >
@@ -858,11 +925,18 @@ const handleDocumentationSelect = (key) => {
                         </n-tab-pane>
 
                         <n-tab-pane name="items" tab="Materiales y Productos">
-                            <PermissionTooltip permission="sales.view_sales_amount" placement="right" :size="12" />
                              <OrderItemsTab 
                                 :order="order" 
                                 :available_products="available_products" 
+                                :product_categories="product_categories"
+                                :breakdown="breakdown"
+                                :material_history="material_history"
+                                :can_manage_breakdown="can_manage_breakdown"
+                                :can_confirm_breakdown="can_confirm_breakdown"
+                                :requires_breakdown_approval="requires_breakdown_approval"
+                                :can_view_product_costs="can_view_product_costs"
                                 :can_view_financials="can_view_financials" 
+                                @highlight-reconcile="highlightReconcileButton"
                              />
                         </n-tab-pane>
 
@@ -915,9 +989,20 @@ const handleDocumentationSelect = (key) => {
         </div>
 
         <n-modal v-model:show="showCompletionModal" :mask-closable="false">
-            <n-card style="width: 700px" title="📝 Conciliar Material Utilizado" :bordered="false" size="huge" closable @close="showCompletionModal = false">                <p class="text-gray-600 mb-4 text-sm">
+            <n-card style="width: 900px; max-width: 95vw;" title="📝 Conciliar Material Utilizado" :bordered="false" size="huge" closable @close="showCompletionModal = false">                <p class="text-gray-600 mb-4 text-sm">
                     Ingresa la cantidad exacta de material que utilizaste en el sitio. Puedes usar hasta 2 puntos decimales (ej. 2.5 metros).
                 </p>
+
+                <div v-if="completionForm.items.length > 0" class="mb-3">
+                    <TaxonomyFilterBar
+                        v-model:category-ids="completionCategoryFilters"
+                        v-model:subcategory-ids="completionSubcategoryFilters"
+                        v-model:search="completionSearch"
+                        :categories="completionCategories"
+                        :total="completionForm.items.length"
+                        :matched="filteredCompletionItems.length"
+                    />
+                </div>
 
                 <div class="max-h-96 overflow-y-auto border border-gray-200 rounded-lg mb-4">
                     <table class="min-w-full divide-y divide-gray-200">
@@ -930,23 +1015,35 @@ const handleDocumentationSelect = (key) => {
                             </tr>
                         </thead>
                         <tbody class="bg-white divide-y divide-gray-100">
-                            <tr v-for="item in completionForm.items" :key="item.id" class="hover:bg-gray-50 transition-colors">
+                            <tr v-for="item in filteredCompletionItems" :key="item.id" class="hover:bg-gray-50 transition-colors">
                                 <td class="px-4 py-2 text-sm text-gray-800">
-                                    {{ item.name }} <br><span class="text-[10px] text-gray-400">{{ item.sku }}</span>
+                                    <div class="flex items-center gap-2">
+                                        <ProductThumbButton
+                                            :product="completionProductForItem(item)"
+                                            :size="36"
+                                        />
+                                        <div>
+                                            <p class="font-semibold text-gray-800">{{ item.name }}</p>
+                                            <span class="text-[10px] text-gray-400">{{ item.sku }}</span>
+                                        </div>
+                                    </div>
                                 </td>
                                 <td class="px-4 py-2 text-sm text-gray-600">
-                                    <n-tag size="small" :bordered="false" type="info">{{ item.category }}</n-tag>
+                                    <div class="flex flex-col items-start gap-0.5">
+                                        <n-tag size="small" :bordered="false" type="info">{{ item.category }}</n-tag>
+                                        <span v-if="item.subcategory_name" class="text-[10px] text-indigo-500">{{ item.subcategory_name }}</span>
+                                    </div>
                                 </td>
                                 <td class="px-4 py-2 text-sm text-center font-semibold text-gray-600">
                                     {{ item.assigned_qty }}
                                 </td>
                                 <td class="px-4 py-2 text-center">
-                                    <n-input-number v-model:value="item.used_quantity" :min="0" :step="0.1" :precision="2" size="small" class="w-24 mx-auto" />
+                                    <n-input-number v-model:value="item.used_quantity" :min="0" :step="1" :precision="2" size="small" class="w-24 mx-auto" />
                                 </td>
                             </tr>
-                            <tr v-if="!completionForm.items.length">
+                            <tr v-if="!filteredCompletionItems.length">
                                 <td colspan="4" class="px-4 py-8">
-                                    <n-empty description="No se asignaron materiales a esta orden." />
+                                    <n-empty :description="completionForm.items.length ? 'No hay materiales que coincidan con el filtro seleccionado.' : 'No se asignaron materiales a esta orden.'" />
                                 </td>
                             </tr>
                         </tbody>
@@ -996,19 +1093,22 @@ const handleDocumentationSelect = (key) => {
     0% {
         box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
         background-color: rgba(254, 240, 138, 0.4);
+        transform: scale(1);
     }
     50% {
-        box-shadow: 0 0 15px 8px rgba(245, 158, 11, 0);
-        background-color: rgba(253, 224, 71, 0.9);
+        box-shadow: 0 0 0 7px rgba(245, 158, 11, 0), 0 0 18px 5px rgba(245, 158, 11, 0.55);
+        background-color: rgba(253, 224, 71, 0.95);
+        transform: scale(1.04);
     }
     100% {
         box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
         background-color: rgba(254, 240, 138, 0.4);
+        transform: scale(1);
     }
 }
 
 .animate-attention {
-    animation: pulse-warning 0.8s ease-in-out infinite;
+    animation: pulse-warning 0.85s ease-in-out infinite;
     color: #92400e !important; 
     border-color: #f59e0b !important;
     transition: all 0.3s ease;

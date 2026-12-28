@@ -48,8 +48,10 @@ class CategoryController extends Controller
     public function destroy(Category $category)
     {
         // Validar integridad referencial
-        if ($category->products()->exists()) {
-            return back()->with('error', 'No se puede eliminar la categoría porque tiene productos asociados.');
+        if ($category->products()->withTrashed()->exists()) {
+            return back()
+                ->with('error', 'No se puede eliminar la categoría porque tiene productos asociados.')
+                ->withErrors(['category' => 'No se puede eliminar la categoría porque tiene productos asociados.']);
         }
 
         $category->delete();

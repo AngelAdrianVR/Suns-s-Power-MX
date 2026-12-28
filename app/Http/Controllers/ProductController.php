@@ -4,25 +4,47 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\Subcategory;
 use App\Services\InventoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Carbon\Carbon;
 
 class ProductController extends Controller
 {
+    private function categoryTree()
+    {
+        return Category::with(['subcategories' => fn($query) => $query->orderBy('name')])
+            ->select('id', 'name')
+            ->orderBy('name')
+            ->get()
+            ->map(function ($category) {
+                return [
+                    'id' => $category->id,
+                    'name' => $category->name,
+                    'subcategories' => $category->subcategories
+                        ->map(fn($subcategory) => ['id' => $subcategory->id, 'name' => $subcategory->name])
+                        ->values(),
+                ];
+            })
+            ->values();
+    }
+
     /**
      * Muestra el listado de productos con stock de la sucursal SELECCIONADA.
      */
     public function index(Request $request)
     {
-        $filters = $request->only(['search']);
+        $filters = $request->only(['search', 'category_id', 'subcategory_id']);
         $search = $filters['search'] ?? null;
+        $categoryId = $filters['category_id'] ?? null;
+        $subcategoryId = $filters['subcategory_id'] ?? null;
         
         $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
 
-        $products = Product::with(['category', 'media'])
+        $products = Product::with(['category', 'subcategory', 'media'])
             ->with(['branches' => function ($query) use ($branchId) {
                 $query->where('branches.id', $branchId);
             }])
@@ -33,6 +55,8 @@ class ProductController extends Controller
                       ->orWhere('description', 'like', "%{$search}%");
                 });
             })
+            ->when($categoryId, fn($query, $categoryId) => $query->where('category_id', $categoryId))
+            ->when($subcategoryId, fn($query, $subcategoryId) => $query->where('subcategory_id', $subcategoryId))
             ->orderBy('created_at', 'desc')
             ->paginate(30)
             ->withQueryString()
@@ -45,8 +69,20 @@ class ProductController extends Controller
                     'description' => $product->description,
                     'purchase_price' => $product->purchase_price,
                     'sale_price' => $product->sale_price,
+                    'category_id' => $product->category_id,
+                    'subcategory_id' => $product->subcategory_id,
                     'category' => $product->category ? $product->category->name : 'Sin Categoría',
+                    'subcategory' => $product->subcategory ? $product->subcategory->name : null,
                     'image_url' => $product->getFirstMediaUrl('product_images'),
+                    'attachments' => $product->getMedia('product_attachments')->map(function ($media) {
+                        return [
+                            'id' => $media->id,
+                            'name' => $media->file_name,
+                            'url' => $media->getUrl(),
+                            'mime_type' => $media->mime_type,
+                            'size' => $media->human_readable_size,
+                        ];
+                    })->values(),
                     'stock' => $branchData ? (float) $branchData->current_stock : 0,
                     'min_stock' => $branchData ? (float) $branchData->min_stock_alert : 0,
                     'location' => $branchData ? $branchData->location_in_warehouse : 'No asignado',
@@ -56,12 +92,13 @@ class ProductController extends Controller
         return Inertia::render('Products/Index', [
             'products' => $products,
             'filters' => $filters,
+            'categories' => $this->categoryTree(),
         ]);
     }
 
     public function create()
     {
-        $categories = Category::select('id', 'name')->orderBy('name')->get();
+        $categories = $this->categoryTree();
         return Inertia::render('Products/Create', [
             'categories' => $categories
         ]);
@@ -73,6 +110,10 @@ class ProductController extends Controller
             'name' => 'required|string|max:255',
             'sku' => 'required|string|max:100|unique:products,sku',
             'category_id' => 'required|exists:categories,id',
+            'subcategory_id' => [
+                'nullable',
+                Rule::exists('subcategories', 'id')->where(fn($query) => $query->where('category_id', $request->input('category_id'))),
+            ],
             'purchase_price' => 'required|numeric|min:0',
             'sale_price' => 'required|numeric|min:0',
             'description' => 'nullable|string',
@@ -87,9 +128,10 @@ class ProductController extends Controller
             'name' => $validated['name'],
             'sku' => $validated['sku'],
             'category_id' => $validated['category_id'],
+            'subcategory_id' => $validated['subcategory_id'] ?? null,
             'purchase_price' => $validated['purchase_price'],
             'sale_price' => $validated['sale_price'],
-            'description' => $validated['description'],
+            'description' => $validated['description'] ?? null,
         ]);
 
         // Procesar Imagen Principal
@@ -140,7 +182,7 @@ class ProductController extends Controller
         $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
 
         // Cargar relaciones del producto
-        $product->load(['category', 'media', 'branches' => function ($q) use ($branchId) {
+        $product->load(['category', 'subcategory', 'media', 'branches' => function ($q) use ($branchId) {
             $q->where('branches.id', $branchId);
         }]);
 
@@ -161,6 +203,7 @@ class ProductController extends Controller
                 'sale_price' => $product->sale_price,
                 'purchase_price' => $product->purchase_price, 
                 'category' => $product->category ? $product->category->name : 'Sin Categoría',
+                'subcategory' => $product->subcategory ? $product->subcategory->name : null,
                 'image_url' => $product->getFirstMediaUrl('product_images'),
                 // Mapeamos los archivos adjuntos para la vista
                 'attachments' => $product->getMedia('product_attachments')->map(function($media) {
@@ -245,7 +288,7 @@ class ProductController extends Controller
     public function edit(Product $product)
     {
         $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
-        $categories = Category::select('id', 'name')->orderBy('name')->get();
+        $categories = $this->categoryTree();
 
         $product->load(['media', 'branches' => function ($q) use ($branchId) {
             $q->where('branches.id', $branchId);
@@ -259,6 +302,7 @@ class ProductController extends Controller
                 'name' => $product->name,
                 'sku' => $product->sku,
                 'category_id' => $product->category_id,
+                'subcategory_id' => $product->subcategory_id,
                 'description' => $product->description,
                 'purchase_price' => $product->purchase_price,
                 'sale_price' => $product->sale_price,
@@ -286,6 +330,10 @@ class ProductController extends Controller
             'name' => 'required|string|max:255',
             'sku' => 'required|string|max:100|unique:products,sku,' . $product->id,
             'category_id' => 'required|exists:categories,id',
+            'subcategory_id' => [
+                'nullable',
+                Rule::exists('subcategories', 'id')->where(fn($query) => $query->where('category_id', $request->input('category_id'))),
+            ],
             'purchase_price' => 'required|numeric|min:0',
             'sale_price' => 'required|numeric|min:0',
             'description' => 'nullable|string',
@@ -301,9 +349,10 @@ class ProductController extends Controller
             'name' => $validated['name'],
             'sku' => $validated['sku'],
             'category_id' => $validated['category_id'],
+            'subcategory_id' => $validated['subcategory_id'] ?? null,
             'purchase_price' => $validated['purchase_price'],
             'sale_price' => $validated['sale_price'],
-            'description' => $validated['description'],
+            'description' => $validated['description'] ?? null,
             // Si tu base de datos tiene min_stock_alert en la tabla products, déjalo aquí.
             // Si solo existe en la tabla pivote, puedes quitar esta línea.
             'min_stock_alert' => $validated['min_stock_alert'], 
@@ -352,6 +401,82 @@ class ProductController extends Controller
     {
         $product->delete();
         return redirect()->back()->with('success', 'Producto eliminado.');
+    }
+
+    public function updateSubcategory(Request $request, Product $product)
+    {
+        $categoryId = $request->input('category_id', $product->category_id);
+
+        $validated = $request->validate([
+            'category_id' => 'sometimes|required|exists:categories,id',
+            'subcategory_id' => [
+                'nullable',
+                Rule::exists('subcategories', 'id')->where(fn($query) => $query->where('category_id', $categoryId)),
+            ],
+        ]);
+
+        $product->update([
+            'category_id' => $validated['category_id'] ?? $product->category_id,
+            'subcategory_id' => $validated['subcategory_id'] ?? null,
+        ]);
+
+        return back()->with('success', 'Categoría y subcategoría actualizadas correctamente.');
+    }
+
+    public function organizeData(Request $request)
+    {
+        abort_unless(Auth::user()->can('products.edit'), 403);
+
+        $products = Product::with(['category:id,name', 'subcategory:id,name', 'media'])
+            ->orderBy('name')
+            ->get()
+            ->map(function ($product) {
+                return [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'sku' => $product->sku,
+                    'category_id' => $product->category_id,
+                    'subcategory_id' => $product->subcategory_id,
+                    'category_name' => $product->category?->name ?? 'Sin categoría',
+                    'subcategory_name' => $product->subcategory?->name,
+                    'image_url' => $product->getFirstMediaUrl('product_images'),
+                ];
+            })
+            ->values();
+
+        return response()->json(['products' => $products]);
+    }
+
+    public function organizeAssign(Request $request)
+    {
+        abort_unless(Auth::user()->can('products.edit'), 403);
+
+        $validated = $request->validate([
+            'product_ids' => 'required|array|min:1',
+            'product_ids.*' => 'required|exists:products,id',
+            'category_id' => 'required|exists:categories,id',
+            'subcategory_id' => [
+                'nullable',
+                Rule::exists('subcategories', 'id')->where(fn($query) => $query->where('category_id', $request->input('category_id'))),
+            ],
+        ]);
+
+        $category = Category::findOrFail($validated['category_id']);
+        $subcategory = !empty($validated['subcategory_id'])
+            ? Subcategory::findOrFail($validated['subcategory_id'])
+            : null;
+
+        Product::whereIn('id', $validated['product_ids'])->update([
+            'category_id' => $category->id,
+            'subcategory_id' => $subcategory?->id,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Productos organizados correctamente.',
+            'category' => ['id' => $category->id, 'name' => $category->name],
+            'subcategory' => $subcategory ? ['id' => $subcategory->id, 'name' => $subcategory->name] : null,
+        ]);
     }
 
     public function search(Request $request)

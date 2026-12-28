@@ -14,6 +14,7 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\ServiceOrderController;
+use App\Http\Controllers\ServiceOrderBreakdownController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TicketController; // Importar el controlador
@@ -193,8 +194,14 @@ Route::middleware([
 
 // ---------------------------- Rutas de productos --------------------------------
 Route::get('/products/search', [ProductController::class, 'search'])->name('products.search');
+Route::get('/products/organize-data', [ProductController::class, 'organizeData'])
+    ->name('products.organize_data')->middleware('auth');
+Route::post('/products/organize-assign', [ProductController::class, 'organizeAssign'])
+    ->name('products.organize_assign')->middleware('auth');
 Route::post('/products/{product}/adjust-stock', [ProductController::class, 'adjustStock'])->name('products.adjust_stock');
 Route::get('/products/{product}/history', [ProductController::class, 'getHistory'])->name('products.history');
+Route::patch('/products/{product}/subcategory', [ProductController::class, 'updateSubcategory'])
+    ->name('products.update_subcategory')->middleware('auth');
 Route::resource('productos', ProductController::class)->names('products')
     ->parameters(['productos' => 'product'])->middleware('auth');
 // ... dentro de tu middleware de autenticación:
@@ -281,11 +288,42 @@ Route::get('/api/clients/debt-report', [ClientController::class, 'apiDebtReport'
 
 Route::resource('ordenes-servicio', ServiceOrderController::class)->names('service-orders')->parameters(['ordenes-servicio' => 'serviceOrder'])->middleware('auth');
 Route::post('/service-orders/{serviceOrder}/items', [ServiceOrderController::class, 'addItems'])->name('service-orders.add-items'); 
+Route::patch('/service-orders/items/{item}/quantity', [ServiceOrderController::class, 'updateItemQuantity'])->name('service-orders.update-item-quantity')->middleware('auth');
 Route::delete('/service-orders/items/{item}', [ServiceOrderController::class, 'removeItem'])->name('service-orders.remove-item');
 
 Route::post('service-orders/{serviceOrder}/confirm-installation', [ServiceOrderController::class, 'confirmInstallation'])
     ->name('service-orders.confirm-installation')
     ->middleware('auth');
+
+// ---------------------------- Despiece de materiales y conformidad del cliente ----------------------------
+Route::middleware('auth')->group(function () {
+    Route::put('service-orders/{serviceOrder}/breakdown', [ServiceOrderBreakdownController::class, 'saveItems'])
+        ->name('service-orders.breakdown.save');
+    Route::post('service-orders/{serviceOrder}/breakdown/submit', [ServiceOrderBreakdownController::class, 'submit'])
+        ->name('service-orders.breakdown.submit');
+    Route::post('service-orders/{serviceOrder}/breakdown/confirm', [ServiceOrderBreakdownController::class, 'confirm'])
+        ->name('service-orders.breakdown.confirm');
+    Route::post('service-orders/{serviceOrder}/breakdown/correct', [ServiceOrderBreakdownController::class, 'correct'])
+        ->name('service-orders.breakdown.correct');
+    Route::post('service-orders/{serviceOrder}/breakdown/client-sign', [ServiceOrderBreakdownController::class, 'signClient'])
+        ->name('service-orders.breakdown.client-sign');
+    Route::post('service-orders/{serviceOrder}/breakdown/internal-sign', [ServiceOrderBreakdownController::class, 'signInternal'])
+        ->name('service-orders.breakdown.internal-sign');
+    Route::get('service-orders/{serviceOrder}/breakdown/client-format', [ServiceOrderBreakdownController::class, 'clientFormat'])
+        ->name('service-orders.breakdown.client-format');
+    Route::get('service-orders/{serviceOrder}/breakdown/client-pdf', [ServiceOrderBreakdownController::class, 'clientFormatPdf'])
+        ->name('service-orders.breakdown.client-pdf');
+    Route::get('despieces-pendientes', [ServiceOrderBreakdownController::class, 'pending'])
+        ->name('service-orders.breakdowns.pending');
+});
+
+// Formato de conformidad público (enlace con token, sin inicio de sesión).
+Route::post('formato-conformidad/{serviceOrder}/{token}/firmar', [ServiceOrderBreakdownController::class, 'publicSignClient'])
+    ->name('public.service-orders.breakdown.client-sign');
+Route::get('formato-conformidad/{serviceOrder}/{token}/pdf', [ServiceOrderBreakdownController::class, 'publicClientFormatPdf'])
+    ->name('public.service-orders.breakdown.client-pdf');
+Route::get('formato-conformidad/{serviceOrder}/{token}', [ServiceOrderBreakdownController::class, 'publicClientFormat'])
+    ->name('public.service-orders.breakdown.client-format');
 
 // --- RUTAS DE ACONDICIONAMIENTO PREVIO (CONDITIONINGS) ---
 Route::post('service-orders/{serviceOrder}/conditionings', [ServiceOrderController::class, 'storeConditioning'])
@@ -497,6 +535,8 @@ Route::post('/clients/{client}/documents', [ClientController::class, 'uploadDocu
 
 // ---------------------------- Rutas de categorías --------------------------------
 Route::resource('categories', CategoryController::class);
+Route::resource('subcategories', \App\Http\Controllers\SubcategoryController::class)
+    ->only(['store', 'destroy']);
 
 
 // ---------------------------- Rutas de Pagos --------------------------------

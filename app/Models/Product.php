@@ -17,6 +17,7 @@ class Product extends Model implements HasMedia
 
     protected $fillable = [
         'category_id',
+        'subcategory_id',
         'sku',
         'name',
         'description',
@@ -30,6 +31,11 @@ class Product extends Model implements HasMedia
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    public function subcategory(): BelongsTo
+    {
+        return $this->belongsTo(Subcategory::class);
     }
 
     /**

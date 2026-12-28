@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\ServiceOrder;
 use App\Models\ServiceOrderItem;
+use App\Models\ServiceOrderMaterialLog;
 use App\Models\ServiceOrderConditioning;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\Client;
 use App\Models\Payment;
@@ -414,15 +416,22 @@ class ServiceOrderController extends Controller
         
         $user = Auth::user();
         $canViewFinancials = $user->can('sales.view_sales_amount');
+        $canViewProductCosts = $user->canViewProductCosts();
 
         $serviceOrder->load([
             'client',
             'technician',
             'salesRep',
-            'items' => fn($q) => $q->with('product.category')->orderBy('order', 'asc'), 
+            'items' => fn($q) => $q->with(['product.category', 'product.subcategory', 'product.media'])->orderBy('order', 'asc'), 
             'tasks' => fn($q) => $q->with(['assignees', 'comments.user', 'requiredEvidences.media'])->orderBy('order', 'asc'),
             'evidences' => fn($q) => $q->with('media')->orderBy('order', 'asc'),
             'conditionings' => fn($q) => $q->with(['media', 'user'])->orderBy('id', 'asc'),
+            'breakdown.items.product.category',
+            'breakdown.items.product.subcategory',
+            'breakdown.items.product.media',
+            'breakdown.signatures.user',
+            'breakdown.createdBy',
+            'breakdown.confirmedBy',
             'media'
         ]);
 
@@ -432,10 +441,21 @@ class ServiceOrderController extends Controller
             $serviceOrder->total_amount = 0;
         }
 
-        $serviceOrder->items->transform(function ($item) use ($canViewFinancials) {
+        $serviceOrder->items->transform(function ($item) use ($canViewFinancials, $canViewProductCosts) {
             $item->quantity = (float) $item->quantity;
             if ($item->used_quantity !== null) {
                 $item->used_quantity = (float) $item->used_quantity;
+            }
+
+            if ($item->product) {
+                $item->product->setAttribute('image_url', $item->product->getFirstMediaUrl('product_images'));
+                $item->product->setAttribute('attachments', $item->product->getMedia('product_attachments')->map(fn ($media) => [
+                    'id' => $media->id,
+                    'name' => $media->file_name,
+                    'url' => $media->getUrl(),
+                    'mime_type' => $media->mime_type,
+                    'size' => $media->human_readable_size,
+                ])->values()->all());
             }
 
             if (!$canViewFinancials) {
@@ -444,6 +464,11 @@ class ServiceOrderController extends Controller
                     $item->product->sale_price = 0;
                     $item->product->purchase_price = 0;
                 }
+            }
+
+            if (!$canViewProductCosts && $item->product) {
+                $item->product->sale_price = null;
+                $item->product->purchase_price = null;
             }
             return $item;
         });
@@ -497,17 +522,48 @@ class ServiceOrderController extends Controller
             ->orderBy('name')
             ->get();
 
-        $availableProducts = Product::where('category_id', '!=', null) 
-            ->select('id', 'name', 'sku', 'sale_price', 'purchase_price') 
+        $availableProducts = Product::with(['category:id,name', 'subcategory:id,name', 'media'])
+            ->whereNotNull('category_id')
             ->orderBy('name')
-            ->get();
-        
-        if (!$canViewFinancials) {
-            $availableProducts->transform(function ($p) {
-                $p->makeHidden(['sale_price', 'purchase_price']);
-                return $p;
-            });
-        }
+            ->get()
+            ->map(function ($product) use ($canViewProductCosts) {
+                return [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'sku' => $product->sku,
+                    'description' => $product->description,
+                    'category_id' => $product->category_id,
+                    'subcategory_id' => $product->subcategory_id,
+                    'category_name' => $product->category?->name,
+                    'subcategory_name' => $product->subcategory?->name,
+                    'image_url' => $product->getFirstMediaUrl('product_images'),
+                    'attachments' => $product->getMedia('product_attachments')->map(fn ($media) => [
+                        'id' => $media->id,
+                        'name' => $media->file_name,
+                        'url' => $media->getUrl(),
+                        'mime_type' => $media->mime_type,
+                        'size' => $media->human_readable_size,
+                    ])->values()->all(),
+                    'sale_price' => $canViewProductCosts ? $product->sale_price : null,
+                    'purchase_price' => $canViewProductCosts ? $product->purchase_price : null,
+                ];
+            })
+            ->values();
+
+        $productCategories = Category::with(['subcategories' => fn($query) => $query->orderBy('name')])
+            ->select('id', 'name')
+            ->orderBy('name')
+            ->get()
+            ->map(function ($category) {
+                return [
+                    'id' => $category->id,
+                    'name' => $category->name,
+                    'subcategories' => $category->subcategories
+                        ->map(fn($subcategory) => ['id' => $subcategory->id, 'name' => $subcategory->name])
+                        ->values(),
+                ];
+            })
+            ->values();
 
         // Pasos de documentación de servicio configurados para esta sucursal
         $documentationSteps = ServiceDocumentationStep::query()
@@ -527,9 +583,39 @@ class ServiceOrderController extends Controller
             ],
             'assignable_users' => $assignableUsers,
             'available_products' => $availableProducts,
+            'product_categories' => $productCategories,
             'can_view_financials' => $canViewFinancials,
+            'can_view_product_costs' => $canViewProductCosts,
+            'breakdown' => $serviceOrder->breakdown?->presentFor($user),
+            'material_history' => $this->materialHistoryFor($serviceOrder->id),
+            'can_manage_breakdown' => $user->canCreateMaterialBreakdown(),
+            'can_confirm_breakdown' => $user->canApproveMaterialBreakdown(),
+            'requires_breakdown_approval' => $user->isTecnicoInstalador(),
             'documentation_steps' => $documentationSteps,
         ]);
+    }
+
+    private function materialHistoryFor(int $serviceOrderId): array
+    {
+        return ServiceOrderMaterialLog::with('user:id,name')
+            ->where('service_order_id', $serviceOrderId)
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get()
+            ->map(fn (ServiceOrderMaterialLog $log) => [
+                'id' => $log->id,
+                'action' => $log->action,
+                'action_label' => $log->actionLabel(),
+                'product_name' => $log->product_name,
+                'product_sku' => $log->product_sku,
+                'quantity_summary' => $log->quantitySummary(),
+                'user_name' => $log->user?->name ?? 'Sistema',
+                'user_position' => $log->user?->jobPositionLabel(),
+                'context' => $log->context,
+                'created_at' => $log->created_at?->format('d/m/Y H:i'),
+            ])
+            ->values()
+            ->all();
     }
 
     public function edit(ServiceOrder $serviceOrder)
@@ -883,33 +969,151 @@ class ServiceOrderController extends Controller
     public function addItems(Request $request, ServiceOrder $serviceOrder)
     {
         $validated = $request->validate([
-            'product_id' => 'required|exists:products,id',
-            'quantity' => 'required|integer|min:1',
+            'items' => 'required|array|min:1',
+            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.quantity' => 'required|integer|min:1',
         ]);
 
-        $product = Product::findOrFail($validated['product_id']);
-
-        DB::transaction(function () use ($serviceOrder, $product, $validated) {
+        DB::transaction(function () use ($serviceOrder, $validated) {
             $lastOrder = $serviceOrder->items()->max('order') ?? 0;
 
-            $serviceOrder->items()->create([
-                'product_id' => $product->id,
-                'quantity' => $validated['quantity'],
-                'price' => $product->sale_price,
-                'order' => $lastOrder + 1,
-            ]);
+            foreach ($validated['items'] as $itemData) {
+                $product = Product::findOrFail($itemData['product_id']);
 
-            InventoryService::removeStock(
-                product: $product,
-                branchId: $serviceOrder->branch_id,
-                quantity: $validated['quantity'],
-                reason: 'Instalación',
-                reference: $serviceOrder,
-                notes: "Material asignado a Orden de Servicio #{$serviceOrder->id}"
-            );
+                $existingItem = $serviceOrder->items()
+                    ->where('product_id', $product->id)
+                    ->whereNull('used_quantity')
+                    ->first();
+
+                if ($existingItem) {
+                    $previousQuantity = (int) $existingItem->quantity;
+                    $newQuantity = $previousQuantity + (int) $itemData['quantity'];
+                    $existingItem->update([
+                        'quantity' => $newQuantity,
+                    ]);
+
+                    ServiceOrderMaterialLog::create([
+                        'service_order_id' => $serviceOrder->id,
+                        'product_id' => $product->id,
+                        'product_name' => $product->name,
+                        'product_sku' => $product->sku,
+                        'action' => ServiceOrderMaterialLog::ACTION_UPDATED,
+                        'previous_quantity' => $previousQuantity,
+                        'new_quantity' => $newQuantity,
+                        'previous_unit' => 'pieza',
+                        'new_unit' => 'pieza',
+                        'user_id' => Auth::id(),
+                        'context' => 'Asignación de material a la orden',
+                    ]);
+                } else {
+                    $lastOrder += 1;
+                    $serviceOrder->items()->create([
+                        'product_id' => $product->id,
+                        'quantity' => $itemData['quantity'],
+                        'price' => $product->sale_price,
+                        'order' => $lastOrder,
+                    ]);
+
+                    ServiceOrderMaterialLog::create([
+                        'service_order_id' => $serviceOrder->id,
+                        'product_id' => $product->id,
+                        'product_name' => $product->name,
+                        'product_sku' => $product->sku,
+                        'action' => ServiceOrderMaterialLog::ACTION_ADDED,
+                        'new_quantity' => $itemData['quantity'],
+                        'new_unit' => 'pieza',
+                        'user_id' => Auth::id(),
+                        'context' => 'Asignación de material a la orden',
+                    ]);
+                }
+
+                InventoryService::removeStock(
+                    product: $product,
+                    branchId: $serviceOrder->branch_id,
+                    quantity: $itemData['quantity'],
+                    reason: 'Instalación',
+                    reference: $serviceOrder,
+                    notes: "Material asignado a Orden de Servicio #{$serviceOrder->id}"
+                );
+            }
         });
 
-        return back()->with('success', 'Producto asignado correctamente.');
+        return back()->with('success', 'Materiales asignados correctamente.');
+    }
+
+    public function updateItemQuantity(Request $request, ServiceOrderItem $item)
+    {
+        $user = Auth::user();
+        abort_unless($user && $user->can('service_orders.edit'), 403, 'No tienes permisos para editar cantidades asignadas.');
+
+        $item->loadMissing(['product', 'serviceOrder']);
+        $serviceOrder = $item->serviceOrder;
+        $branchId = session('current_branch_id') ?? $user->branch_id;
+
+        abort_if((int) $serviceOrder->branch_id !== (int) $branchId, 403, 'No tienes permiso en esta sucursal.');
+        abort_if(
+            in_array($serviceOrder->status, ['Completado', 'Facturado'], true),
+            403,
+            'No se pueden editar las cantidades asignadas de una orden completada o facturada.'
+        );
+
+        $validated = $request->validate([
+            'quantity' => ['required', 'integer', 'min:1'],
+        ], [
+            'quantity.required' => 'La cantidad asignada es obligatoria.',
+            'quantity.integer' => 'La cantidad asignada debe ser un número entero.',
+            'quantity.min' => 'La cantidad asignada debe ser al menos 1.',
+        ]);
+
+        $newQuantity = (int) $validated['quantity'];
+        $previousQuantity = (int) $item->quantity;
+
+        if ($newQuantity === $previousQuantity) {
+            return back();
+        }
+
+        DB::transaction(function () use ($item, $serviceOrder, $user, $newQuantity, $previousQuantity) {
+            $item->quantity = $newQuantity;
+            $item->save();
+
+            $difference = $newQuantity - $previousQuantity;
+
+            if ($difference > 0) {
+                InventoryService::removeStock(
+                    product: $item->product,
+                    branchId: $serviceOrder->branch_id,
+                    quantity: $difference,
+                    reason: 'Instalación',
+                    reference: $serviceOrder,
+                    notes: "Ajuste de cantidad asignada en Orden de Servicio #{$serviceOrder->id}"
+                );
+            } elseif ($difference < 0) {
+                InventoryService::addStock(
+                    product: $item->product,
+                    branchId: $serviceOrder->branch_id,
+                    quantity: abs($difference),
+                    reason: 'Devolución',
+                    reference: $serviceOrder,
+                    notes: "Ajuste de cantidad asignada en Orden de Servicio #{$serviceOrder->id}"
+                );
+            }
+
+            ServiceOrderMaterialLog::create([
+                'service_order_id' => $serviceOrder->id,
+                'product_id' => $item->product_id,
+                'product_name' => $item->product?->name ?? 'Producto eliminado',
+                'product_sku' => $item->product?->sku ?? null,
+                'action' => ServiceOrderMaterialLog::ACTION_UPDATED,
+                'previous_quantity' => $previousQuantity,
+                'new_quantity' => $newQuantity,
+                'previous_unit' => 'pieza',
+                'new_unit' => 'pieza',
+                'user_id' => $user->id,
+                'context' => 'Edición de cantidad asignada en la orden',
+            ]);
+        });
+
+        return back()->with('success', 'Cantidad asignada actualizada correctamente.');
     }
 
     public function removeItem($itemId)
@@ -925,6 +1129,18 @@ class ServiceOrderController extends Controller
                 reference: $item->serviceOrder,
                 notes: "Material removido de Orden de Servicio #{$item->serviceOrder->id}"
             );
+
+            ServiceOrderMaterialLog::create([
+                'service_order_id' => $item->service_order_id,
+                'product_id' => $item->product_id,
+                'product_name' => $item->product?->name ?? 'Producto eliminado',
+                'product_sku' => $item->product?->sku ?? null,
+                'action' => ServiceOrderMaterialLog::ACTION_REMOVED,
+                'previous_quantity' => $item->quantity,
+                'previous_unit' => 'pieza',
+                'user_id' => Auth::id(),
+                'context' => 'Eliminación de material de la orden',
+            ]);
 
             $item->delete();
         });

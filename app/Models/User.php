@@ -217,6 +217,112 @@ class User extends Authenticatable implements HasMedia
         return $this->checkPermissionTo('collection.confirm_receptions') || $this->isDirectorGeneral();
     }
 
+    public function isTecnicoInstalador(): bool
+    {
+        foreach ($this->normalizedRoleNames() as $role) {
+            if (str_contains($role, 'tecnico')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function isIngenieroResponsable(): bool
+    {
+        foreach ($this->normalizedRoleNames() as $role) {
+            if (str_contains($role, 'ingeniero')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Gerencia o Dirección (Gerente Comercial, Gerente de Operaciones, Director General).
+     */
+    public function isManagementRole(): bool
+    {
+        return $this->isGerenteComercial() || $this->isGerenteOperaciones() || $this->isDirectorGeneral();
+    }
+
+    /**
+     * Puede crear/editar el borrador inicial de un despiece de materiales.
+     */
+    public function canCreateMaterialBreakdown(): bool
+    {
+        return $this->checkPermissionTo('service_orders.breakdowns.create');
+    }
+
+    /**
+     * Puede firmar las modificaciones que realiza al despiece.
+     */
+    public function canSignMaterialBreakdownModifications(): bool
+    {
+        return $this->checkPermissionTo('service_orders.breakdowns.sign');
+    }
+
+    /**
+     * Puede aprobar despieces elaborados por técnicos instaladores.
+     */
+    public function canApproveMaterialBreakdown(): bool
+    {
+        return $this->checkPermissionTo('service_orders.breakdowns.approve');
+    }
+
+    /**
+     * Puede consultar la lista de despieces pendientes por aprobar.
+     */
+    public function canViewPendingMaterialBreakdowns(): bool
+    {
+        return $this->checkPermissionTo('service_orders.breakdowns.view_pending');
+    }
+
+    /**
+     * Puede corregir listas de despieces de técnicos instaladores.
+     */
+    public function canCorrectMaterialBreakdown(): bool
+    {
+        return $this->checkPermissionTo('service_orders.breakdowns.correct');
+    }
+
+    /**
+     * Compatibilidad con el flujo anterior: crear/editar incluye correcciones.
+     */
+    public function canEditMaterialBreakdown(): bool
+    {
+        return $this->canCreateMaterialBreakdown() || $this->canCorrectMaterialBreakdown();
+    }
+
+    /**
+     * Gerencia y Operaciones (más Dirección) pueden editar cantidades,
+     * agregar o eliminar materiales del despiece, dejando historial de cambios.
+     */
+    public function canManageMaterialBreakdownItems(): bool
+    {
+        return $this->isGerenteComercial()
+            || $this->isGerenteOperaciones()
+            || $this->isDirectorGeneral();
+    }
+
+    /**
+     * Compatibilidad con el flujo anterior: confirmar es aprobar.
+     */
+    public function canConfirmMaterialBreakdown(): bool
+    {
+        return $this->canApproveMaterialBreakdown();
+    }
+
+    /**
+     * Los costos de productos solo son visibles para Gerente Comercial y Director General.
+     */
+    public function canViewProductCosts(): bool
+    {
+        return ($this->isGerenteComercial() || $this->isDirectorGeneral())
+            && $this->checkPermissionTo('products.view_costs');
+    }
+
     /**
      * Gerencia: puede firmar la confirmación de Gerencia (Comercial u Operaciones).
      */
