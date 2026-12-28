@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref } from 'vue';
 import { usePermissions } from '@/Composables/usePermissions'; 
 import axios from 'axios'; 
 import { Head, Link, useForm, router } from '@inertiajs/vue3';
@@ -11,12 +11,13 @@ import {
 } from 'naive-ui';
 import { 
     ArrowBackOutline, StorefrontOutline, PersonOutline, MailOutline, CallOutline, 
-    SearchOutline, ArrowForwardOutline, TrashOutline, CubeOutline, PricetagOutline, 
+    TrashOutline, CubeOutline, PricetagOutline, 
     TimeOutline, SaveOutline, AddOutline, CreateOutline, CloudDownloadOutline,
     GlobeOutline, BriefcaseOutline, Star, CopyOutline, LogoWhatsapp,
     CardOutline, LocationOutline, DocumentTextOutline, ReceiptOutline
 } from '@vicons/ionicons5';
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
+import ProductCategoryBrowser from '@/Components/MyComponents/ProductCategoryBrowser.vue';
 
 const props = defineProps({
     supplier: Object,
@@ -29,13 +30,13 @@ const { notification, dialog } = createDiscreteApi(['notification', 'dialog']);
 
 // --- ESTADO LOCAL ---
 const availableProducts = ref([]); 
+const availableCategories = ref([]);
 const isLoadingProducts = ref(false);
 const showEditorModal = ref(false); 
 const productsLoaded = ref(false); 
 const isEditing = ref(false); 
 
 // Filtros y formularios
-const searchQuery = ref('');
 const showConfigModal = ref(false); 
 const selectedProduct = ref(null);
 
@@ -78,7 +79,9 @@ const openProductEditor = async () => {
     try {
         const url = route('suppliers.products.fetch', props.supplier.id);
         const response = await axios.get(url);
-        availableProducts.value = response.data;
+        const payload = response.data;
+        availableProducts.value = Array.isArray(payload) ? payload : (payload.products || []);
+        availableCategories.value = Array.isArray(payload) ? [] : (payload.categories || []);
         productsLoaded.value = true;
     } catch (error) {
         console.error("Error cargando productos:", error);
@@ -91,15 +94,6 @@ const openProductEditor = async () => {
         isLoadingProducts.value = false;
     }
 };
-
-const filteredAvailable = computed(() => {
-    if (!searchQuery.value) return availableProducts.value;
-    const lowerQuery = searchQuery.value.toLowerCase();
-    return availableProducts.value.filter(p => 
-        p.name.toLowerCase().includes(lowerQuery) || 
-        p.sku.toLowerCase().includes(lowerQuery)
-    );
-});
 
 // --- ACCIONES DE ASIGNACIÓN ---
 const openConfigModal = (product) => {
@@ -542,32 +536,20 @@ const formatCurrency = (amount, currency) => {
                                             Inventario Global
                                             <n-badge :value="availableProducts.length" type="info" />
                                         </h4>
-                                        <n-input v-model:value="searchQuery" placeholder="Buscar producto..." size="small" round clearable>
-                                            <template #prefix><n-icon :component="SearchOutline" /></template>
-                                        </n-input>
+                                        <p class="text-xs text-gray-400">Filtra por categoría y subcategoría para localizar productos.</p>
                                     </div>
                                     
-                                    <div class="flex-1 overflow-y-auto p-2 space-y-2">
-                                        <div v-if="filteredAvailable.length === 0" class="text-center py-8 text-gray-400 text-sm">
-                                            Sin resultados
-                                        </div>
-                                        <div 
-                                            v-for="product in filteredAvailable" 
-                                            :key="product.id"
-                                            class="bg-white p-2 rounded-xl border border-gray-100 hover:border-blue-300 cursor-pointer flex items-center justify-between group transition-all"
-                                            @click="openConfigModal(product)"
-                                        >
-                                            <div class="flex items-center gap-3 overflow-hidden">
-                                                <n-avatar shape="square" :size="40" :src="product.image_url" class="flex-shrink-0 bg-gray-100" />
-                                                <div class="min-w-0">
-                                                    <p class="font-semibold text-gray-800 text-sm truncate">{{ product.name }}</p>
-                                                    <p class="text-xs text-gray-400 font-mono">{{ product.sku }}</p>
-                                                </div>
-                                            </div>
-                                            <n-button circle size="tiny" type="primary" class="opacity-0 group-hover:opacity-100">
-                                                <template #icon><n-icon><ArrowForwardOutline /></n-icon></template>
-                                            </n-button>
-                                        </div>
+                                    <div class="flex-1 min-h-0 overflow-y-auto p-2">
+                                        <ProductCategoryBrowser
+                                            :categories="availableCategories"
+                                            :products="availableProducts"
+                                            :show-prices="true"
+                                            price-key="purchase_price"
+                                            action-label="Asignar"
+                                            search-placeholder="Buscar producto..."
+                                            empty-text="Sin productos disponibles."
+                                            @select="openConfigModal"
+                                        />
                                     </div>
                                 </div>
 
