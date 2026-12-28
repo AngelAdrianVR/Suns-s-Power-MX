@@ -11,7 +11,7 @@ import {
     NConfigProvider, esAR, dateEsAR, NList, NListItem, NThing, NEmpty, NPopconfirm, NGridItem
 } from 'naive-ui';
 import { 
-    ArrowBackOutline, CubeOutline, PricetagOutline, LocationOutline, AlertCircleOutline, CreateOutline, SearchOutline,
+    ArrowBackOutline, CubeOutline, PricetagOutline, AlertCircleOutline, CreateOutline, SearchOutline,
     TimeOutline, SwapHorizontalOutline, BuildOutline, ClipboardOutline, CalendarOutline, AttachOutline, 
     DocumentTextOutline, CloudDownloadOutline, ImageOutline, TrashOutline
 } from '@vicons/ionicons5';
@@ -313,7 +313,7 @@ const handleImageError = (e) => {
                         <div class="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 relative overflow-hidden">
                             <div class="flex items-center justify-between mb-4">
                                 <h3 class="font-bold text-lg text-gray-800 flex items-center gap-2">
-                                    <n-icon class="text-indigo-500"><LocationOutline /></n-icon>
+                                    <n-icon class="text-indigo-500"><CubeOutline /></n-icon>
                                     Inventario
                                     <PermissionTooltip permission="products.adjust_stock" placement="right" :size="13" />
                                 </h3>
@@ -330,12 +330,6 @@ const handleImageError = (e) => {
                                 <div class="bg-gray-50 rounded-2xl p-4 border border-gray-100 flex justify-between items-center">
                                     <span class="text-xs text-gray-400 font-semibold uppercase">Mínimo permitido</span>
                                     <div class="text-lg font-bold text-gray-600">{{ product.min_stock }}</div>
-                                </div>
-                                <div class="bg-gray-50 rounded-2xl p-4 border border-gray-100">
-                                    <span class="text-xs text-gray-400 font-semibold uppercase block mb-1">Ubicación</span>
-                                    <div class="text-sm font-medium text-gray-800 truncate" :title="product.location">
-                                        {{ product.location }}
-                                    </div>
                                 </div>
                             </div>
                             <div class="flex items-center gap-2 mt-4 w-full">
@@ -359,6 +353,9 @@ const handleImageError = (e) => {
                                     </n-tag>
                                     <n-tag type="primary" size="small" round :bordered="false" class="bg-blue-50 text-blue-600">
                                         {{ product.category }}
+                                    </n-tag>
+                                    <n-tag v-if="product.subcategory" type="default" size="small" round :bordered="false" class="bg-indigo-50 text-indigo-600">
+                                        {{ product.subcategory }}
                                     </n-tag>
                                 </div>
                                 <h1 class="text-3xl md:text-4xl font-black text-gray-800 tracking-tight">{{ product.name }}</h1>

@@ -1,20 +1,25 @@
 <script setup>
-import { ref, watch, h } from 'vue';
+import { ref, watch, h, computed } from 'vue';
 import { usePermissions } from '@/Composables/usePermissions'; // Importamos el composable
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { 
-    NButton, NDataTable, NInput, NSpace, NTag, NAvatar, NCard, NIcon, NModal, NEmpty, NPagination, createDiscreteApi, NBadge
+    NButton, NDataTable, NInput, NSpace, NTag, NAvatar, NCard, NIcon, NModal, NEmpty, NPagination, createDiscreteApi, NBadge,
+    NSelect
 } from 'naive-ui';
 import { 
-    SearchOutline, AddOutline, CreateOutline, TrashOutline, CubeOutline, LocationOutline, AlertCircleOutline
+    SearchOutline, AddOutline, CreateOutline, TrashOutline, CubeOutline, AlertCircleOutline,
+    AttachOutline, CloudDownloadOutline, OpenOutline, DocumentTextOutline, ImageOutline, ListOutline
 } from '@vicons/ionicons5';
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
+import ProductSubcategoryModal from '@/Components/MyComponents/ProductSubcategoryModal.vue';
+import OrganizeProductsModal from '@/Components/MyComponents/OrganizeProductsModal.vue';
 
 // Props desde el controlador
 const props = defineProps({
     products: Object,
     filters: Object,
+    categories: { type: Array, default: () => [] },
 });
 
 // Permisos
@@ -23,17 +28,115 @@ const { hasPermission } = usePermissions();
 // Configuración de Notificaciones
 const { notification, dialog } = createDiscreteApi(['notification', 'dialog']);
 
-// Estado para búsqueda
+const normalizeFilterId = (value) => (value === null || value === undefined || value === '' ? null : Number(value));
+
+// Estado para búsqueda y filtros
 const search = ref(props.filters.search || '');
+const categoryFilter = ref(normalizeFilterId(props.filters.category_id));
+const subcategoryFilter = ref(normalizeFilterId(props.filters.subcategory_id));
+
+const categoryFilterOptions = computed(() =>
+    (props.categories || []).map((category) => ({ label: category.name, value: category.id }))
+);
+
+const subcategoryFilterOptions = computed(() => {
+    const category = (props.categories || []).find((cat) => String(cat.id) === String(categoryFilter.value));
+    return (category?.subcategories || []).map((subcategory) => ({
+        label: subcategory.name,
+        value: subcategory.id,
+    }));
+});
+
+const buildFilterParams = (extra = {}) => ({
+    ...(search.value ? { search: search.value } : {}),
+    ...(categoryFilter.value ? { category_id: categoryFilter.value } : {}),
+    ...(subcategoryFilter.value ? { subcategory_id: subcategoryFilter.value } : {}),
+    ...extra,
+});
+
+const applyFilters = () => {
+    router.get(route('products.index'), buildFilterParams(), { preserveState: true, replace: true });
+};
+
+const handleCategoryChange = (value) => {
+    categoryFilter.value = normalizeFilterId(value);
+    subcategoryFilter.value = null;
+    applyFilters();
+};
+
+const handleSubcategoryChange = (value) => {
+    subcategoryFilter.value = normalizeFilterId(value);
+    applyFilters();
+};
 
 // Debounce para búsqueda
 let timeout = null;
-watch(search, (value) => {
+watch(search, () => {
     clearTimeout(timeout);
     timeout = setTimeout(() => {
-        router.get(route('products.index'), { search: value }, { preserveState: true, replace: true });
+        applyFilters();
     }, 300);
 });
+
+// Modal de archivos
+const showFilesModal = ref(false);
+const filesModalProduct = ref(null);
+
+const showSubcategoryModal = ref(false);
+const subcategoryModalProduct = ref(null);
+const showOrganizeModal = ref(false);
+
+const openSubcategoryModal = (product) => {
+    subcategoryModalProduct.value = product;
+    showSubcategoryModal.value = true;
+};
+
+const handleOrganizeUpdated = () => {
+    router.reload({
+        only: ['products', 'categories'],
+        preserveState: true,
+        preserveScroll: true,
+    });
+};
+
+const openFilesModal = (product) => {
+    filesModalProduct.value = product;
+    showFilesModal.value = true;
+};
+
+const openFileInNewTab = (url) => {
+    if (!url) return;
+    window.open(url, '_blank', 'noopener,noreferrer');
+};
+
+const downloadFile = async (file) => {
+    if (!file?.url) return;
+    try {
+        const response = await fetch(file.url);
+        if (!response.ok) throw new Error('No se pudo descargar el archivo');
+        const blob = await response.blob();
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = file.name || 'archivo';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(link.href);
+    } catch (error) {
+        openFileInNewTab(file.url);
+    }
+};
+
+const getFileIcon = (mimeType) => {
+    if (mimeType && mimeType.includes('image')) return ImageOutline;
+    if (mimeType && mimeType.includes('pdf')) return DocumentTextOutline;
+    return AttachOutline;
+};
+
+const attachmentsLabel = (product) => {
+    const count = product?.attachments?.length || 0;
+    return count > 0 ? `Archivos (${count})` : 'Archivos';
+};
 
 // Estado para el modal de imagen
 const showImageModal = ref(false);
@@ -146,22 +249,120 @@ const createColumns = () => [
         }
     },
     {
-        title: 'Ubicación',
-        key: 'location',
-        width: 150,
+        title: 'Categoría',
+        key: 'category',
+        width: 175,
         render(row) {
-            return h('div', { class: 'flex items-center gap-1 text-gray-500 text-xs' }, [
-                h(NIcon, { component: LocationOutline, class: 'text-blue-400' }),
-                h('span', row.location || 'N/A')
+            const canEdit = hasPermission('products.edit');
+            const tag = h(NTag, { type: 'default', size: 'small', bordered: false, round: true, class: 'bg-gray-100 text-gray-600' }, () => row.category);
+
+            if (!canEdit) return tag;
+
+            return h('div', { class: 'flex items-center gap-1.5' }, [
+                tag,
+                h(
+                    NButton,
+                    {
+                        size: 'tiny',
+                        circle: true,
+                        secondary: true,
+                        type: 'primary',
+                        title: 'Editar categoría y subcategoría',
+                        onClick: (e) => {
+                            e.stopPropagation();
+                            openSubcategoryModal(row);
+                        }
+                    },
+                    { icon: () => h(NIcon, { size: 13 }, { default: () => h(CreateOutline) }) }
+                )
             ]);
         }
     },
     {
-        title: 'Categoría',
-        key: 'category',
-        width: 150,
+        title: 'Subcategoría',
+        key: 'subcategory',
+        width: 175,
         render(row) {
-            return h(NTag, { type: 'default', size: 'small', bordered: false, round: true, class: 'bg-gray-100 text-gray-600' }, () => row.category);
+            const canEdit = hasPermission('products.edit');
+
+            if (!row.subcategory) {
+                if (!canEdit) {
+                    return h('span', { class: 'text-xs text-gray-400' }, 'Sin subcategoría');
+                }
+
+                return h(
+                    NButton,
+                    {
+                        size: 'small',
+                        secondary: true,
+                        type: 'primary',
+                        round: true,
+                        onClick: (e) => {
+                            e.stopPropagation();
+                            openSubcategoryModal(row);
+                        }
+                    },
+                    {
+                        default: () => h('span', { class: 'flex items-center gap-1' }, [
+                            h(NIcon, { size: 14 }, { default: () => h(AddOutline) }),
+                            h('span', 'Agrega')
+                        ])
+                    }
+                );
+            }
+
+            const tag = h(NTag, { type: 'info', size: 'small', bordered: false, round: true, class: 'bg-indigo-50 text-indigo-600' }, () => row.subcategory);
+
+            if (!canEdit) return tag;
+
+            return h('div', { class: 'flex items-center gap-1.5' }, [
+                tag,
+                h(
+                    NButton,
+                    {
+                        size: 'tiny',
+                        circle: true,
+                        secondary: true,
+                        type: 'primary',
+                        title: 'Editar categoría y subcategoría',
+                        onClick: (e) => {
+                            e.stopPropagation();
+                            openSubcategoryModal(row);
+                        }
+                    },
+                    { icon: () => h(NIcon, { size: 13 }, { default: () => h(CreateOutline) }) }
+                )
+            ]);
+        }
+    },
+    {
+        title: 'Archivos',
+        key: 'attachments',
+        width: 140,
+        align: 'center',
+        render(row) {
+            if (!row.attachments?.length) {
+                return h('span', { class: 'text-xs italic text-gray-400' }, 'Sin archivos');
+            }
+            return h(
+                NButton,
+                {
+                    size: 'small',
+                    secondary: true,
+                    type: 'info',
+                    round: true,
+                    onClick: (e) => {
+                        e.stopPropagation();
+                        openFilesModal(row);
+                    }
+                },
+                {
+                    default: () => h('span', { class: 'flex items-center gap-1' }, [
+                        h(NIcon, { size: 14 }, { default: () => h(AttachOutline) }),
+                        h('span', attachmentsLabel(row))
+                    ])
+                }
+            );
         }
     },
     {
@@ -238,7 +439,7 @@ const createColumns = () => [
 const columns = createColumns();
 
 const handlePageChange = (page) => {
-    router.get(props.products.path + '?page=' + page, { search: search.value }, { preserveState: true });
+    router.get(route('products.index'), buildFilterParams({ page }), { preserveState: true });
 };
 
 // Propiedades de la fila
@@ -261,8 +462,23 @@ const rowProps = (row) => {
                     </h2>
                     <p class="text-sm text-gray-500 mt-1">Gestiona el inventario por sucursal</p>
                 </div>
-                <!-- Botón Crear -->
-                <div class="flex items-center gap-2">
+                <!-- Botones de acción -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <PermissionTooltip permission="products.edit" placement="bottom" :size="14" />
+                    <n-button
+                        v-if="hasPermission('products.edit')"
+                        type="info"
+                        secondary
+                        round
+                        size="large"
+                        @click="showOrganizeModal = true"
+                    >
+                        <template #icon>
+                            <n-icon><ListOutline /></n-icon>
+                        </template>
+                        Organizar productos
+                    </n-button>
+
                     <PermissionTooltip permission="products.create" placement="bottom" :size="14" />
                     <Link v-if="hasPermission('products.create')" :href="route('products.create')">
                         <n-button type="primary" round size="large" class="shadow-md hover:shadow-lg transition-shadow duration-300">
@@ -277,15 +493,15 @@ const rowProps = (row) => {
         </template>
 
         <div class="py-8 min-h-screen">
-            <div class="max-w-[90rem] mx-auto sm:px-6 lg:px-8">
+            <div class="max-w-[95rem] mx-auto sm:px-6 lg:px-8">
                 
-                <!-- Barra de búsqueda -->
-                <div class="mb-6 px-4 sm:px-0 flex justify-between items-center">
+                <!-- Barra de búsqueda y filtros -->
+                <div class="mb-6 px-4 sm:px-0 flex flex-col lg:flex-row lg:items-center gap-3">
                     <n-input 
                         v-model:value="search" 
                         type="text" 
                         placeholder="Buscar por nombre, SKU o descripción..." 
-                        class="max-w-md shadow-sm rounded-full"
+                        class="w-full lg:max-w-md shadow-sm rounded-full"
                         clearable
                         round
                         size="large"
@@ -294,6 +510,28 @@ const rowProps = (row) => {
                             <n-icon :component="SearchOutline" class="text-gray-400" />
                         </template>
                     </n-input>
+
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                        <n-select
+                            :value="categoryFilter"
+                            :options="categoryFilterOptions"
+                            placeholder="Filtrar por categoría"
+                            clearable
+                            filterable
+                            class="w-full sm:w-52"
+                            @update:value="handleCategoryChange"
+                        />
+                        <n-select
+                            :value="subcategoryFilter"
+                            :options="subcategoryFilterOptions"
+                            placeholder="Filtrar por subcategoría"
+                            clearable
+                            filterable
+                            :disabled="!categoryFilter"
+                            class="w-full sm:w-56"
+                            @update:value="handleSubcategoryChange"
+                        />
+                    </div>
                 </div>
 
                 <!-- TABLA (Escritorio) -->
@@ -372,12 +610,8 @@ const rowProps = (row) => {
                                 </div>
                             </div>
                             
-                            <!-- Datos de Stock y Ubicación (Mobile) -->
+                                    <!-- Datos de Stock (Mobile) -->
                             <div class="mt-3 flex flex-wrap items-center gap-2">
-                                <div class="flex items-center gap-1 bg-gray-50 px-2 py-1 rounded text-xs text-gray-600">
-                                    <n-icon :component="LocationOutline" class="text-blue-500"/>
-                                    <span class="truncate max-w-[80px]">{{ product.location || 'N/A' }}</span>
-                                </div>
                                 
                                 <div 
                                     class="flex items-center gap-1 px-2 py-1 rounded text-xs font-bold"
@@ -393,11 +627,76 @@ const rowProps = (row) => {
                                 </div>
                             </div>
 
-                            <div class="mt-2 flex items-center justify-between">
-                                <span class="text-xs text-gray-400">{{ product.category }}</span>
-                                <span class="text-lg font-bold text-emerald-600">
-                                    {{ formatCurrency(product.sale_price) }}
-                                </span>
+                            <div class="mt-2 flex items-center justify-between gap-2">
+                                <div class="flex flex-col min-w-0 items-start">
+                                    <div class="flex items-center gap-1">
+                                        <span class="text-xs text-gray-400 truncate">{{ product.category }}</span>
+                                        <n-button
+                                            v-if="hasPermission('products.edit')"
+                                            size="tiny"
+                                            quaternary
+                                            circle
+                                            title="Editar categoría y subcategoría"
+                                            @click.stop="openSubcategoryModal(product)"
+                                        >
+                                            <template #icon>
+                                                <n-icon :size="13"><CreateOutline /></n-icon>
+                                            </template>
+                                        </n-button>
+                                    </div>
+
+                                    <div v-if="product.subcategory" class="flex items-center gap-1">
+                                        <span class="text-xs font-medium text-indigo-500 truncate">{{ product.subcategory }}</span>
+                                        <n-button
+                                            v-if="hasPermission('products.edit')"
+                                            size="tiny"
+                                            quaternary
+                                            circle
+                                            title="Editar categoría y subcategoría"
+                                            @click.stop="openSubcategoryModal(product)"
+                                        >
+                                            <template #icon>
+                                                <n-icon :size="13"><CreateOutline /></n-icon>
+                                            </template>
+                                        </n-button>
+                                    </div>
+                                    <template v-else>
+                                        <n-button
+                                            v-if="hasPermission('products.edit')"
+                                            size="tiny"
+                                            secondary
+                                            type="primary"
+                                            round
+                                            class="mt-1"
+                                            @click.stop="openSubcategoryModal(product)"
+                                        >
+                                            <template #icon>
+                                                <n-icon :size="13"><AddOutline /></n-icon>
+                                            </template>
+                                            Agrega
+                                        </n-button>
+                                        <span v-else class="text-xs italic text-gray-400">Sin subcategoría</span>
+                                    </template>
+                                </div>
+                                <div class="flex items-center gap-2 flex-shrink-0">
+                                    <n-button
+                                        v-if="product.attachments?.length"
+                                        size="tiny"
+                                        secondary
+                                        type="info"
+                                        round
+                                        @click.stop="openFilesModal(product)"
+                                    >
+                                        <template #icon>
+                                            <n-icon :size="13"><AttachOutline /></n-icon>
+                                        </template>
+                                        {{ attachmentsLabel(product) }}
+                                    </n-button>
+                                    <span v-else class="text-xs italic text-gray-400">Sin archivos</span>
+                                    <span class="text-lg font-bold text-emerald-600">
+                                        {{ formatCurrency(product.sale_price) }}
+                                    </span>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -428,6 +727,61 @@ const rowProps = (row) => {
                 <img :src="selectedImage" class="w-full h-auto object-contain block rounded-lg" />
             </n-card>
         </n-modal>
+
+        <!-- Modal Archivos Vinculados -->
+        <n-modal v-model:show="showFilesModal">
+            <n-card
+                style="width: 92%; max-width: 620px;"
+                :title="`Archivos · ${filesModalProduct?.name || ''}`"
+                :bordered="false"
+                size="huge"
+                role="dialog"
+                aria-modal="true"
+                closable
+                @close="showFilesModal = false"
+            >
+                <div v-if="filesModalProduct?.attachments?.length" class="max-h-[60vh] overflow-y-auto pr-1 space-y-2">
+                    <div
+                        v-for="file in filesModalProduct.attachments"
+                        :key="file.id"
+                        class="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50/60 p-3"
+                    >
+                        <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-white text-blue-500 shadow-sm">
+                            <n-icon :size="20">
+                                <component :is="getFileIcon(file.mime_type)" />
+                            </n-icon>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-semibold text-gray-700" :title="file.name">{{ file.name }}</p>
+                            <p class="text-xs text-gray-400">{{ file.size }}</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 flex-shrink-0">
+                            <n-button size="small" secondary type="primary" @click="openFileInNewTab(file.url)">
+                                <template #icon><n-icon :size="15"><OpenOutline /></n-icon></template>
+                                Abrir
+                            </n-button>
+                            <n-button size="small" secondary type="info" @click="downloadFile(file)">
+                                <template #icon><n-icon :size="15"><CloudDownloadOutline /></n-icon></template>
+                                Descargar
+                            </n-button>
+                        </div>
+                    </div>
+                </div>
+                <n-empty v-else description="Este producto no tiene archivos vinculados" />
+            </n-card>
+        </n-modal>
+
+        <ProductSubcategoryModal
+            v-model:show="showSubcategoryModal"
+            :product="subcategoryModalProduct"
+            :categories="props.categories"
+        />
+
+        <OrganizeProductsModal
+            v-model:show="showOrganizeModal"
+            :categories="props.categories"
+            @updated="handleOrganizeUpdated"
+        />
     </AppLayout>
 </template>
 

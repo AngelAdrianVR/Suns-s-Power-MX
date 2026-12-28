@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Inertia\Middleware;
 use App\Models\Branch; // Asegúrate de importar tu modelo Branch
 use App\Models\PaymentReception;
+use App\Models\ServiceOrderBreakdown;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -41,6 +42,7 @@ class HandleInertiaRequests extends Middleware
 
         // Alertas del sidenav: pagos en efectivo que requieren la firma del rol del usuario logueado.
         $paymentReceptionAlerts = null;
+        $materialBreakdownAlerts = null;
         if ($user) {
             $canViewConfirmations = $user->canAccessPaymentConfirmations();
             $branchId = $request->session()->get('current_branch_id') ?? $user->branch_id;
@@ -54,6 +56,18 @@ class HandleInertiaRequests extends Middleware
                     ? PaymentReception::query()
                         ->where('branch_id', $branchId)
                         ->where('status', '!=', PaymentReception::STATUS_CONFIRMED)
+                        ->count()
+                    : 0,
+            ];
+
+            $canViewPendingBreakdowns = $user->canViewPendingMaterialBreakdowns();
+            $materialBreakdownAlerts = [
+                'can_view' => $canViewPendingBreakdowns,
+                'can_approve' => $user->canApproveMaterialBreakdown(),
+                'pending_count' => $canViewPendingBreakdowns
+                    ? ServiceOrderBreakdown::query()
+                        ->where('status', ServiceOrderBreakdown::STATUS_PENDING_CONFIRMATION)
+                        ->whereHas('serviceOrder', fn ($query) => $query->where('branch_id', $branchId))
                         ->count()
                     : 0,
             ];
@@ -104,6 +118,7 @@ class HandleInertiaRequests extends Middleware
                 : null,
 
             'payment_reception_alerts' => $paymentReceptionAlerts,
+            'material_breakdown_alerts' => $materialBreakdownAlerts,
         ];
     }
 }

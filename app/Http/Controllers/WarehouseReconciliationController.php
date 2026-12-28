@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Product;
 use App\Models\ServiceOrder;
+use App\Models\ServiceOrderMaterialLog;
 use App\Services\InventoryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -19,7 +21,11 @@ class WarehouseReconciliationController extends Controller
         $filterStatus = $request->input('status', 'pending');
 
         // Quitamos la restricción estricta del estatus de la orden para mostrar TODAS.
-        $query = ServiceOrder::with(['client:id,name', 'technician:id,name', 'items.product:id,name,sku'])
+        $query = ServiceOrder::with([
+                'client:id,name',
+                'technician:id,name',
+                'items' => fn($q) => $q->with(['product.category', 'product.subcategory', 'product.media'])
+            ])
             ->where('branch_id', $branchId);
 
         if ($filterStatus === 'pending') {
@@ -44,10 +50,26 @@ class WarehouseReconciliationController extends Controller
                 $used = (float) $item->used_quantity;
                 $diff = $qty - $used;
                 
+                $product = $item->product;
+
                 return [
                     'id' => $item->id,
-                    'product_name' => $item->product->name,
-                    'product_sku' => $item->product->sku,
+                    'product_id' => $item->product_id,
+                    'product_name' => $product?->name ?? 'Producto Eliminado',
+                    'product_sku' => $product?->sku ?? 'N/A',
+                    'description' => $product?->description,
+                    'category_id' => $product?->category_id,
+                    'category_name' => $product?->category?->name ?? 'Sin Categoría',
+                    'subcategory_id' => $product?->subcategory_id,
+                    'subcategory_name' => $product?->subcategory?->name,
+                    'image_url' => $product ? $product->getFirstMediaUrl('product_images') : '',
+                    'attachments' => $product ? $product->getMedia('product_attachments')->map(fn ($media) => [
+                        'id' => $media->id,
+                        'name' => $media->file_name,
+                        'url' => $media->getUrl(),
+                        'mime_type' => $media->mime_type,
+                        'size' => $media->human_readable_size,
+                    ])->values()->all() : [],
                     'assigned' => $qty,
                     'used' => $used,
                     'difference' => $diff,
@@ -69,8 +91,35 @@ class WarehouseReconciliationController extends Controller
             ];
         });
 
+        $availableProducts = Product::with(['category:id,name', 'subcategory:id,name', 'media'])
+            ->whereNotNull('category_id')
+            ->orderBy('name')
+            ->get()
+            ->map(function ($product) {
+                return [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'sku' => $product->sku,
+                    'description' => $product->description,
+                    'category_id' => $product->category_id,
+                    'subcategory_id' => $product->subcategory_id,
+                    'category_name' => $product->category?->name,
+                    'subcategory_name' => $product->subcategory?->name,
+                    'image_url' => $product->getFirstMediaUrl('product_images'),
+                    'attachments' => $product->getMedia('product_attachments')->map(fn ($media) => [
+                        'id' => $media->id,
+                        'name' => $media->file_name,
+                        'url' => $media->getUrl(),
+                        'mime_type' => $media->mime_type,
+                        'size' => $media->human_readable_size,
+                    ])->values()->all(),
+                ];
+            })
+            ->values();
+
         return Inertia::render('Warehouse/Reconciliations/Index', [
             'orders' => $orders,
+            'available_products' => $availableProducts,
             'filterStatus' => $filterStatus
         ]);
     }
@@ -84,13 +133,22 @@ class WarehouseReconciliationController extends Controller
 
         $validated = $request->validate([
             'items' => 'required|array',
-            'items.*.id' => 'required|exists:service_order_items,id',
+            'items.*.id' => 'nullable|integer',
+            'items.*.product_id' => 'required|exists:products,id',
             'items.*.used' => 'required|numeric|min:0',
         ]);
 
         DB::transaction(function () use ($serviceOrder, $validated) {
-            // Mapeamos los items validados para un acceso más fácil
-            $correctedItems = collect($validated['items'])->keyBy('id');
+            $validatedItems = collect($validated['items']);
+
+            // Mapeamos los items existentes por id y los nuevos por product_id.
+            $correctedItems = $validatedItems
+                ->filter(fn ($item) => ! empty($item['id']))
+                ->keyBy('id');
+
+            $newItems = $validatedItems
+                ->filter(fn ($item) => empty($item['id']))
+                ->values();
 
             foreach ($serviceOrder->items as $item) {
                 // Verificar si el frontend nos mandó una corrección para este item
@@ -125,6 +183,49 @@ class WarehouseReconciliationController extends Controller
                         notes: "Material extra utilizado en instalación. Orden #{$serviceOrder->id}"
                     );
                 }
+            }
+
+            // Materiales adicionales agregados por almacén durante la conciliación:
+            // no estaban asignados a la orden, pero sí se utilizaron en la instalación.
+            foreach ($newItems as $newItem) {
+                $product = Product::find($newItem['product_id']);
+                $quantityUsed = (float) $newItem['used'];
+
+                if (! $product || $quantityUsed <= 0) {
+                    continue;
+                }
+
+                $lastOrder = $serviceOrder->items()->max('order') ?? 0;
+
+                $orderItem = $serviceOrder->items()->create([
+                    'product_id' => $product->id,
+                    'quantity' => 0,
+                    'price' => $product->sale_price,
+                    'order' => $lastOrder + 1,
+                ]);
+                $orderItem->used_quantity = $quantityUsed;
+                $orderItem->save();
+
+                InventoryService::removeStock(
+                    product: $product,
+                    branchId: $serviceOrder->branch_id,
+                    quantity: $quantityUsed,
+                    reason: 'Instalación',
+                    reference: $serviceOrder,
+                    notes: "Material extra agregado durante la conciliación. Orden #{$serviceOrder->id}"
+                );
+
+                ServiceOrderMaterialLog::create([
+                    'service_order_id' => $serviceOrder->id,
+                    'product_id' => $product->id,
+                    'product_name' => $product->name,
+                    'product_sku' => $product->sku,
+                    'action' => ServiceOrderMaterialLog::ACTION_ADDED,
+                    'new_quantity' => $quantityUsed,
+                    'new_unit' => 'pieza',
+                    'user_id' => Auth::id(),
+                    'context' => 'Material agregado durante la conciliación',
+                ]);
             }
 
             // Marcar como conciliado mediante asignación directa para evadir la restricción de $fillable

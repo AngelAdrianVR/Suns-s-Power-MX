@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Supplier;
 use App\Models\Product;
+use App\Models\Category;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
@@ -274,8 +275,7 @@ class SupplierController extends Controller
         $assignedIds = $supplier->products()->pluck('products.id')->toArray();
         
         $availableProducts = Product::whereNotIn('id', $assignedIds)
-            ->with('media')
-            ->select('id', 'name', 'sku', 'purchase_price', 'sale_price')
+            ->with(['category:id,name', 'subcategory:id,name', 'media'])
             ->orderBy('name')
             ->get()
             ->map(function ($product) {
@@ -283,13 +283,44 @@ class SupplierController extends Controller
                     'id' => $product->id,
                     'name' => $product->name,
                     'sku' => $product->sku,
+                    'description' => $product->description,
+                    'category_id' => $product->category_id,
+                    'subcategory_id' => $product->subcategory_id,
+                    'category_name' => $product->category?->name,
+                    'subcategory_name' => $product->subcategory?->name,
                     'purchase_price' => $product->purchase_price,
                     'sale_price' => $product->sale_price,
                     'image_url' => $product->getFirstMediaUrl('product_images'),
+                    'attachments' => $product->getMedia('product_attachments')->map(fn ($media) => [
+                        'id' => $media->id,
+                        'name' => $media->file_name,
+                        'url' => $media->getUrl(),
+                        'mime_type' => $media->mime_type,
+                        'size' => $media->human_readable_size,
+                    ])->values()->all(),
                 ];
-            });
+            })
+            ->values();
 
-        return response()->json($availableProducts);
+        $categories = Category::with(['subcategories' => fn($query) => $query->orderBy('name')])
+            ->select('id', 'name')
+            ->orderBy('name')
+            ->get()
+            ->map(function ($category) {
+                return [
+                    'id' => $category->id,
+                    'name' => $category->name,
+                    'subcategories' => $category->subcategories
+                        ->map(fn($subcategory) => ['id' => $subcategory->id, 'name' => $subcategory->name])
+                        ->values(),
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'products' => $availableProducts,
+            'categories' => $categories,
+        ]);
     }
 
     public function edit(Supplier $supplier)

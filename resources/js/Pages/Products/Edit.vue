@@ -1,16 +1,17 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { usePermissions } from '@/Composables/usePermissions';
 import { useForm, Link, router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { 
     NForm, NFormItem, NInput, NInputNumber, NSelect, NButton, NCard, NUpload, NUploadDragger, NIcon, NGrid, NGridItem, 
-    createDiscreteApi, NAvatar, NModal, NList, NListItem, NThing, NPopconfirm, NInputGroup, NText, NP, NEmpty
+    createDiscreteApi, NAvatar, NModal, NList, NListItem, NThing, NPopconfirm, NInputGroup, NText, NP, NEmpty, NTag
 } from 'naive-ui';
 import { 
-    SaveOutline, ArrowBackOutline, ImageOutline, CubeOutline, CloudUploadOutline, LocationOutline, AlertCircleOutline,
+    SaveOutline, ArrowBackOutline, ImageOutline, CubeOutline, CloudUploadOutline, AlertCircleOutline,
     AddOutline, TrashOutline, ListOutline, AttachOutline, CloudDownloadOutline, DocumentTextOutline
 } from '@vicons/ionicons5';
+import SubcategoryManagerModal from '@/Components/MyComponents/SubcategoryManagerModal.vue';
 
 const props = defineProps({
     product: Object,
@@ -24,6 +25,8 @@ const formRef = ref(null);
 
 // --- GESTIÓN DE CATEGORÍAS ---
 const showCategoryModal = ref(false);
+const showSubcategoryModal = ref(false);
+const subcategoryManagerCategoryId = ref(null);
 const categoryForm = useForm({
     name: ''
 });
@@ -73,15 +76,38 @@ const form = useForm({
     name: props.product.name,
     sku: props.product.sku,
     category_id: props.product.category_id,
+    subcategory_id: props.product.subcategory_id ?? null,
     purchase_price: Number(props.product.purchase_price),
     sale_price: Number(props.product.sale_price),
     current_stock: Number(props.product.current_stock),
     min_stock_alert: Number(props.product.min_stock_alert ?? 5), 
-    location: props.product.location, 
     description: props.product.description,
     image: null,
     attachments: [], // Array para nuevos archivos
 });
+
+const subcategoryOptions = computed(() => {
+    const category = props.categories.find((cat) => String(cat.id) === String(form.category_id));
+    return (category?.subcategories || []).map((subcategory) => ({
+        label: subcategory.name,
+        value: subcategory.id,
+    }));
+});
+
+watch(() => form.category_id, () => {
+    form.subcategory_id = null;
+});
+
+watch(subcategoryOptions, (options) => {
+    if (form.subcategory_id && !options.some((option) => String(option.value) === String(form.subcategory_id))) {
+        form.subcategory_id = null;
+    }
+});
+
+const openSubcategoryManager = (categoryId = null) => {
+    subcategoryManagerCategoryId.value = categoryId ?? form.category_id ?? null;
+    showSubcategoryModal.value = true;
+};
 
 const rules = {
     name: { required: true, message: 'El nombre es obligatorio', trigger: 'blur' },
@@ -240,6 +266,30 @@ const submit = () => {
                                                     filterable
                                                 />
                                                 <n-button type="primary" secondary @click="showCategoryModal = true">
+                                                    <template #icon><n-icon><AddOutline /></n-icon></template>
+                                                </n-button>
+                                            </n-input-group>
+                                        </n-form-item>
+                                    </n-grid-item>
+
+                                    <!-- SELECTOR DE SUBCATEGORÍA -->
+                                    <n-grid-item span="2">
+                                        <n-form-item
+                                            label="Subcategoría (Opcional)"
+                                            path="subcategory_id"
+                                            :validation-status="form.errors.subcategory_id ? 'error' : undefined"
+                                            :feedback="form.errors.subcategory_id"
+                                        >
+                                            <n-input-group>
+                                                <n-select
+                                                    v-model:value="form.subcategory_id"
+                                                    :options="subcategoryOptions"
+                                                    :disabled="!form.category_id"
+                                                    placeholder="Opcional (solo categoría)"
+                                                    clearable
+                                                    filterable
+                                                />
+                                                <n-button type="primary" secondary @click="openSubcategoryManager(form.category_id)">
                                                     <template #icon><n-icon><AddOutline /></n-icon></template>
                                                 </n-button>
                                             </n-input-group>
@@ -441,24 +491,6 @@ const submit = () => {
                                             </n-input-number>
                                         </n-form-item>
                                     </n-grid-item>
-
-                                    <n-grid-item>
-                                        <n-form-item 
-                                            label="Ubicación Física" 
-                                            path="location"
-                                            :validation-status="form.errors.location ? 'error' : undefined"
-                                            :feedback="form.errors.location"
-                                        >
-                                            <n-input 
-                                                v-model:value="form.location" 
-                                                placeholder="Ej. Pasillo 3, Estante B"
-                                            >
-                                                <template #prefix>
-                                                    <n-icon :component="LocationOutline" />
-                                                </template>
-                                            </n-input>
-                                        </n-form-item>
-                                    </n-grid-item>
                                 </n-grid>
                             </n-card>
 
@@ -525,6 +557,12 @@ const submit = () => {
             </div>
         </div>
 
+        <SubcategoryManagerModal
+            v-model:show="showSubcategoryModal"
+            :categories="props.categories"
+            :initial-category-id="subcategoryManagerCategoryId"
+        />
+
         <!-- MODAL GESTIÓN DE CATEGORÍAS -->
         <n-modal v-model:show="showCategoryModal">
             <n-card
@@ -560,23 +598,38 @@ const submit = () => {
 
                     <!-- Lista de Categorías Existentes -->
                     <div class="max-h-64 overflow-y-auto pr-2">
-                        <n-list hoverable clickable>
+                        <n-list hoverable>
                             <n-list-item v-for="cat in props.categories" :key="cat.id">
                                 <template #suffix>
-                                    <n-popconfirm
-                                        @positive-click="deleteCategory(cat.id)"
-                                        positive-text="Sí, eliminar"
-                                        negative-text="Cancelar"
-                                    >
-                                        <template #trigger>
-                                            <n-button size="tiny" type="error" ghost circle>
-                                                <template #icon><n-icon><TrashOutline /></n-icon></template>
-                                            </n-button>
-                                        </template>
-                                        ¿Estás seguro de eliminar "{{ cat.name }}"?
-                                    </n-popconfirm>
+                                    <div class="flex items-center gap-1">
+                                        <n-button size="tiny" type="primary" secondary @click="openSubcategoryManager(cat.id)">
+                                            <template #icon><n-icon><AddOutline /></n-icon></template>
+                                            Subcategorías
+                                        </n-button>
+                                        <n-popconfirm
+                                            @positive-click="deleteCategory(cat.id)"
+                                            positive-text="Sí, eliminar"
+                                            negative-text="Cancelar"
+                                        >
+                                            <template #trigger>
+                                                <n-button size="tiny" type="error" ghost circle>
+                                                    <template #icon><n-icon><TrashOutline /></n-icon></template>
+                                                </n-button>
+                                            </template>
+                                            ¿Estás seguro de eliminar "{{ cat.name }}"?
+                                        </n-popconfirm>
+                                    </div>
                                 </template>
-                                <n-thing :title="cat.name" />
+                                <n-thing :title="cat.name">
+                                    <template #description>
+                                        <div v-if="cat.subcategories && cat.subcategories.length" class="mt-1 flex flex-wrap gap-1">
+                                            <n-tag v-for="sub in cat.subcategories" :key="sub.id" size="tiny" :bordered="false" type="info">
+                                                {{ sub.name }}
+                                            </n-tag>
+                                        </div>
+                                        <span v-else class="mt-1 block text-xs text-gray-400">Sin subcategorías</span>
+                                    </template>
+                                </n-thing>
                             </n-list-item>
                             
                             <div v-if="props.categories.length === 0" class="text-center text-gray-400 py-4">

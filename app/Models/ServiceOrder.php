@@ -146,6 +146,7 @@ class ServiceOrder extends Model implements HasMedia
     public function contract(): HasOne { return $this->hasOne(Contract::class); }
     public function payments(): HasMany { return $this->hasMany(Payment::class); }
     public function paymentInstallments(): HasMany { return $this->hasMany(PaymentInstallment::class); }
+    public function breakdown(): HasOne { return $this->hasOne(ServiceOrderBreakdown::class); }
     public function tasks(): MorphMany { return $this->morphMany(Task::class, 'taskable'); }
     public function documents(): MorphMany { return $this->morphMany(Document::class, 'documentable'); }
 

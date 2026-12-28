@@ -142,6 +142,9 @@ export default {
             const pendingForMe = Number(receptionAlerts.pending_for_me || 0);
             // Solo con el permiso "Ver todas las confirmaciones de pago" se muestra la sección.
             const canViewConfirmations = Boolean(receptionAlerts.can_view);
+            const breakdownAlerts = this.$page.props.material_breakdown_alerts || {};
+            const canViewPendingBreakdowns = Boolean(breakdownAlerts.can_view);
+            const pendingBreakdowns = Number(breakdownAlerts.pending_count || 0);
 
             const icons = {
                 dashboard: '<svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>',
@@ -208,7 +211,8 @@ export default {
                     icon: icons.orders,
                     route: 'technical-visits.index',
                     active: current('technical-visits.*') || current('service-orders.*'),
-                    show: hasPermission('technical_visits.index') || hasPermission('service_orders.index'),
+                    show: hasPermission('technical_visits.index') || hasPermission('service_orders.index') || canViewPendingBreakdowns,
+                    alertCount: canViewPendingBreakdowns ? pendingBreakdowns : 0,
                     children: [
                         {
                             label: 'Visitas Técnicas',
@@ -221,6 +225,13 @@ export default {
                             route: 'service-orders.index',
                             active: current('service-orders.*'),
                             show: hasPermission('service_orders.index')
+                        },
+                        {
+                            label: 'Despieces pendientes',
+                            route: 'service-orders.breakdowns.pending',
+                            active: current('service-orders.breakdowns.*'),
+                            show: canViewPendingBreakdowns,
+                            badge: pendingBreakdowns
                         }
                     ]
                 },
