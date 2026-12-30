@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Product;
 use App\Models\Subcategory;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class SubcategoryController extends Controller
@@ -25,15 +27,34 @@ class SubcategoryController extends Controller
         return back()->with('success', 'Subcategoría creada exitosamente.');
     }
 
+    /**
+     * Productos que quedarían sin subcategoría al eliminarla, para mostrarlos
+     * en el modal de confirmación.
+     */
+    public function products(Subcategory $subcategory)
+    {
+        $products = $subcategory->products()
+            ->orderBy('name')
+            ->get(['id', 'name', 'sku'])
+            ->map(fn (Product $product) => [
+                'id' => $product->id,
+                'name' => $product->name,
+                'sku' => $product->sku,
+            ])
+            ->values();
+
+        return response()->json(['products' => $products]);
+    }
+
     public function destroy(Subcategory $subcategory)
     {
-        if ($subcategory->products()->withTrashed()->exists()) {
-            return back()
-                ->with('error', 'No se puede eliminar la subcategoría porque tiene productos asociados.')
-                ->withErrors(['subcategory' => 'No se puede eliminar la subcategoría porque tiene productos asociados.']);
-        }
+        DB::transaction(function () use ($subcategory) {
+            Product::withTrashed()
+                ->where('subcategory_id', $subcategory->id)
+                ->update(['subcategory_id' => null]);
 
-        $subcategory->delete();
+            $subcategory->delete();
+        });
 
         return back()->with('success', 'Subcategoría eliminada.');
     }

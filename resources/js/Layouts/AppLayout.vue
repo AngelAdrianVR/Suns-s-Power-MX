@@ -205,7 +205,7 @@ const themeOverrides = {
                         </header>
 
                         <!-- Page Header -->
-                        <div v-if="$slots.header" class="px-6 py-2 pb-6 flex items-center justify-between">
+                        <div v-if="$slots.header" class="px-3 lg:px-6 py-2 pb-4 lg:pb-6 flex items-center justify-between">
                             <slot name="header" />
                         </div>
 

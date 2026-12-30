@@ -239,6 +239,52 @@ class User extends Authenticatable implements HasMedia
         return false;
     }
 
+    public function isAlmacenista(): bool
+    {
+        foreach ($this->normalizedRoleNames() as $role) {
+            if (str_contains($role, 'almacen')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Ingeniero Responsable, Gerente de Operaciones y Almacenista pueden consultar
+     * las conciliaciones de materiales del almacén.
+     */
+    public function canViewMaterialReconciliations(): bool
+    {
+        return $this->checkPermissionTo('warehouse.reconciliation')
+            || $this->isIngenieroResponsable()
+            || $this->isGerenteOperaciones()
+            || $this->isAlmacenista();
+    }
+
+    /**
+     * Gerente de Operaciones consulta la lista de clientes y los importes del sistema.
+     */
+    public function canViewClientsDirectory(): bool
+    {
+        return $this->checkPermissionTo('clients.index') || $this->isGerenteOperaciones();
+    }
+
+    public function canViewSalesAmounts(): bool
+    {
+        return $this->checkPermissionTo('sales.view_sales_amount') || $this->isGerenteOperaciones();
+    }
+
+    public function canViewClientBalance(): bool
+    {
+        return $this->checkPermissionTo('clients.view_balance') || $this->isGerenteOperaciones();
+    }
+
+    public function canViewPaymentSchedule(): bool
+    {
+        return $this->checkPermissionTo('collection.show') || $this->isGerenteOperaciones();
+    }
+
     /**
      * Gerencia o Dirección (Gerente Comercial, Gerente de Operaciones, Director General).
      */
@@ -276,7 +322,8 @@ class User extends Authenticatable implements HasMedia
      */
     public function canViewPendingMaterialBreakdowns(): bool
     {
-        return $this->checkPermissionTo('service_orders.breakdowns.view_pending');
+        return $this->checkPermissionTo('service_orders.breakdowns.view_pending')
+            || $this->isDirectorGeneral();
     }
 
     /**

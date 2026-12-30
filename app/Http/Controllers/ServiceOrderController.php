@@ -173,7 +173,7 @@ class ServiceOrderController extends Controller
             'statuses' => ['Cotización', 'Aceptado', 'En Proceso', 'Completado', 'Facturado', 'Cancelado'],
             'municipalities' => $availableMunicipalities,
             'states' => $availableStates,
-            'can_view_financials' => $user->can('sales.view_sales_amount')
+            'can_view_financials' => $user->canViewSalesAmounts()
         ]);
     }
 
@@ -415,7 +415,7 @@ class ServiceOrderController extends Controller
         if ($serviceOrder->branch_id !== $branchId) return inertia('Forbidden403');
         
         $user = Auth::user();
-        $canViewFinancials = $user->can('sales.view_sales_amount');
+        $canViewFinancials = $user->canViewSalesAmounts();
         $canViewProductCosts = $user->canViewProductCosts();
 
         $serviceOrder->load([
@@ -589,8 +589,10 @@ class ServiceOrderController extends Controller
             'breakdown' => $serviceOrder->breakdown?->presentFor($user),
             'material_history' => $this->materialHistoryFor($serviceOrder->id),
             'can_manage_breakdown' => $user->canCreateMaterialBreakdown(),
-            'can_confirm_breakdown' => $user->canApproveMaterialBreakdown(),
-            'requires_breakdown_approval' => $user->isTecnicoInstalador(),
+            'can_confirm_breakdown' => $user->isDirectorGeneral(),
+            'requires_breakdown_approval' => true,
+            'is_technician' => $user->isTecnicoInstalador(),
+            'is_engineer' => $user->isIngenieroResponsable(),
             'documentation_steps' => $documentationSteps,
         ]);
     }

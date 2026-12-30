@@ -284,14 +284,14 @@ const removeProduct = (itemId) => {
 </script>
 
 <template>
-    <div class="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm min-h-[400px]">
-        <div class="flex justify-between items-center mb-6">
-            <div>
-                <h3 class="text-lg font-bold text-gray-800">Material y Equipos Asignados</h3>
-                <p class="text-sm text-gray-500">Lista de productos que se descontarán del inventario para esta instalación.</p>
+    <div class="bg-white rounded-2xl border border-gray-100 p-3 sm:p-6 shadow-sm min-h-[400px]">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4 sm:mb-6">
+            <div class="min-w-0">
+                <h3 class="text-base sm:text-lg font-bold text-gray-800">Material y Equipos Asignados</h3>
+                <p class="text-xs sm:text-sm text-gray-500">Lista de productos que se descontarán del inventario para esta instalación.</p>
             </div>
             
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 <n-button secondary size="small" @click="showHistoryModal = true">
                     <template #icon><n-icon><TimeOutline /></n-icon></template>
                     Historial
@@ -299,20 +299,20 @@ const removeProduct = (itemId) => {
                 <PermissionTooltip permission="service_orders.edit" placement="bottom" :size="12" />
                 <n-button 
                     v-if="hasPermission('service_orders.edit') && !['Completado', 'Facturado'].includes(order.status)" 
-                    type="primary" class="bg-indigo-600" @click="openAssignModal">
+                    type="primary" class="bg-indigo-600" size="small" @click="openAssignModal">
                     <template #icon><n-icon><AddOutline /></n-icon></template>
                     Asignar Material Extra
                 </n-button>
             </div>
         </div>
 
-        <div v-if="normalizedItems.length > 0" class="mb-4 space-y-3">
+        <div v-if="normalizedItems.length > 0" class="mb-3 sm:mb-4 space-y-2.5 sm:space-y-3">
             <n-input
                 v-model:value="productSearch"
                 placeholder="Buscar material por nombre o SKU..."
                 clearable
                 size="small"
-                class="max-w-md"
+                class="w-full sm:max-w-md"
             >
                 <template #prefix>
                     <n-icon :component="SearchOutline" class="text-gray-400" />
@@ -327,16 +327,16 @@ const removeProduct = (itemId) => {
             />
         </div>
 
-        <div v-if="normalizedItems.length === 0" class="mb-4 rounded-xl border border-dashed border-gray-200 bg-gray-50 p-8 text-center text-sm text-gray-500">
+        <div v-if="normalizedItems.length === 0" class="mb-4 rounded-xl border border-dashed border-gray-200 bg-gray-50 p-5 sm:p-8 text-center text-sm text-gray-500">
             No hay productos asignados a esta orden.
         </div>
 
-        <div v-else-if="!hasActiveFilter" class="mb-4 rounded-xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-400">
+        <div v-else-if="!hasActiveFilter" class="mb-4 rounded-xl border border-dashed border-gray-200 bg-gray-50 p-4 sm:p-6 text-center text-sm text-gray-400">
             Selecciona una categoría o subcategoría, o busca por nombre/SKU para ver los materiales.
         </div>
 
         <div v-if="hasActiveFilter" class="h-[420px] overflow-auto rounded-xl border border-gray-200">
-            <table class="min-w-full divide-y divide-gray-200">
+            <table class="min-w-[600px] w-full divide-y divide-gray-200">
                 <thead class="sticky top-0 z-10 bg-gray-50">
                     <tr>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider rounded-tl-xl">Producto / SKU</th>

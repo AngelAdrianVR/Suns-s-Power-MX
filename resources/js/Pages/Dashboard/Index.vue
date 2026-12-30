@@ -557,7 +557,10 @@ const formatCurrency = (value) => {
                 </div>
 
                 <!-- WIDGET: CONFIRMACIÓN DE PAGOS EN EFECTIVO -->
-                <div class="mb-8">
+                <div v-if="hasPermission('collection.view_pending_payments')" class="mb-8 relative">
+                    <div class="absolute top-3 right-3 z-10">
+                        <PermissionTooltip permission="collection.view_pending_payments" placement="left" :size="14" />
+                    </div>
                     <PaymentReceptionsWidget
                         :receptions="paymentReceptions"
                         @changed="handlePaymentReceptionChanged"
@@ -600,6 +603,7 @@ const formatCurrency = (value) => {
 
                     <!-- Filtros de tareas -->
                     <div class="mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-gray-100 bg-white p-2.5 shadow-sm">
+                        <PermissionTooltip permission="pms.view_all" placement="bottom" :size="13" />
                         <n-select
                             v-if="canViewAllTasks"
                             v-model:value="filterAssignee"

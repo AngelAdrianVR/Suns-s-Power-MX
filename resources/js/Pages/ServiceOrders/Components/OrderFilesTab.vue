@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 import { usePermissions } from '@/Composables/usePermissions';
 import { useSecureFile } from '@/Composables/useSecureFile';
 import { useForm, router } from '@inertiajs/vue3';
@@ -15,7 +15,9 @@ import {
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
 
 const props = defineProps({
-    order: Object
+    order: Object,
+    highlightEvidenceIds: { type: Array, default: () => [] },
+    highlightTaskTitle: { type: String, default: '' },
 });
 
 // NUEVO: Definimos los eventos que este componente puede emitir hacia el padre
@@ -24,6 +26,66 @@ const emit = defineEmits(['upload-success']);
 const { hasPermission } = usePermissions();
 const { isOpeningFile, openFileWithRetry } = useSecureFile();
 const { notification } = createDiscreteApi(['notification']);
+
+// Resaltado temporal de las evidencias que pertenecen a una tarea.
+const activeHighlightIds = ref([]);
+const highlightBannerVisible = ref(false);
+let highlightTimer = null;
+let highlightScrollTimer = null;
+
+const clearHighlightTimers = () => {
+    if (highlightTimer) {
+        clearTimeout(highlightTimer);
+        highlightTimer = null;
+    }
+    if (highlightScrollTimer) {
+        clearTimeout(highlightScrollTimer);
+        highlightScrollTimer = null;
+    }
+};
+
+const isEvidenceHighlighted = (evidenceId) => activeHighlightIds.value.includes(String(evidenceId));
+
+const firstPendingHighlightedEvidenceId = () => {
+    const evidences = props.order?.evidences || [];
+    return activeHighlightIds.value.find((id) => {
+        const evidence = evidences.find((item) => String(item.id) === id);
+        return evidence && !(evidence.media?.length);
+    });
+};
+
+const applyEvidenceHighlight = (ids) => {
+    clearHighlightTimers();
+    activeHighlightIds.value = (Array.isArray(ids) ? ids : []).map((id) => String(id));
+    highlightBannerVisible.value = activeHighlightIds.value.length > 0;
+
+    if (!activeHighlightIds.value.length) return;
+
+    nextTick(() => {
+        // Si el primer campo ya tiene evidencia, se hace scroll al siguiente pendiente.
+        highlightScrollTimer = setTimeout(() => {
+            const targetId = firstPendingHighlightedEvidenceId() || activeHighlightIds.value[0];
+            if (!targetId) return;
+            const element = document.getElementById(`evidence-card-${targetId}`);
+            element?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+            highlightScrollTimer = null;
+        }, 150);
+    });
+
+    highlightTimer = setTimeout(() => {
+        activeHighlightIds.value = [];
+        highlightBannerVisible.value = false;
+        highlightTimer = null;
+    }, 6000);
+};
+
+watch(
+    () => props.highlightEvidenceIds,
+    (ids) => applyEvidenceHighlight(ids),
+    { immediate: true, deep: true }
+);
+
+onBeforeUnmount(clearHighlightTimers);
 
 // --- LÓGICA DE COMENTARIOS ---
 const localComments = ref({});
@@ -169,7 +231,7 @@ const refreshFiles = () => {
 </script>
 
 <template>
-    <div class="p-4 space-y-8">
+    <div class="p-3 sm:p-4 space-y-6 sm:space-y-8">
 
         <!-- BARRA DE ACCIONES: ACTUALIZAR / CARGAR TODOS LOS ARCHIVOS -->
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-indigo-50/60 border border-indigo-100 rounded-2xl px-4 py-3">
@@ -198,11 +260,30 @@ const refreshFiles = () => {
             <h3 class="text-lg font-bold text-gray-800 flex items-center gap-2 mb-4">
                 <n-icon class="text-emerald-500"><CheckmarkCircleOutline/></n-icon> Evidencias Requeridas (Checklist)
             </h3>
+
+            <div
+                v-if="highlightBannerVisible"
+                class="evidence-highlight-banner mb-4 flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3"
+            >
+                <n-icon size="20" class="text-amber-500 mt-0.5"><CameraOutline /></n-icon>
+                <div>
+                    <p class="text-sm font-bold text-amber-900">
+                        Evidencias de la tarea{{ highlightTaskTitle ? ` «${highlightTaskTitle}»` : '' }}
+                    </p>
+                    <p class="text-xs text-amber-700">
+                        Las tarjetas resaltadas son los campos de evidencia que pertenecen a esta tarea.
+                    </p>
+                </div>
+            </div>
             
-            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-                <div v-for="evidence in sortedEvidences" :key="evidence.id" 
-                     class="border rounded-2xl overflow-hidden shadow-sm hover:shadow transition-shadow flex flex-col justify-between"
-                     :class="evidence.media?.length ? 'bg-emerald-50/30 border-emerald-100' : 'bg-white border-gray-200'">
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-6">
+                <div v-for="evidence in sortedEvidences" :key="evidence.id"
+                     :id="`evidence-card-${evidence.id}`"
+                     class="evidence-card border rounded-2xl overflow-hidden shadow-sm hover:shadow transition-shadow flex flex-col justify-between"
+                     :class="[
+                        evidence.media?.length ? 'bg-emerald-50/30 border-emerald-100' : 'bg-white border-gray-200',
+                        isEvidenceHighlighted(evidence.id) ? 'evidence-highlight' : ''
+                     ]">
                     
                     <div class="p-4 border-b border-gray-100">
                         <div class="flex justify-between items-start mb-2">
@@ -342,3 +423,30 @@ const refreshFiles = () => {
 
     </div>
 </template>
+
+<style scoped>
+.evidence-highlight-banner {
+    animation: evidence-banner-in 0.35s ease-out;
+}
+
+.evidence-highlight {
+    animation: evidence-highlight-pulse 1.1s ease-in-out 4;
+    border-color: #f59e0b !important;
+}
+
+@keyframes evidence-banner-in {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes evidence-highlight-pulse {
+    0%, 100% {
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+        transform: scale(1);
+    }
+    50% {
+        box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.35), 0 8px 20px -6px rgba(245, 158, 11, 0.5);
+        transform: scale(1.015);
+    }
+}
+</style>

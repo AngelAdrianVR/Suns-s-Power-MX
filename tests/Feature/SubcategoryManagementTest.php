@@ -44,11 +44,11 @@ class SubcategoryManagementTest extends TestCase
         $this->assertSame(1, Subcategory::where('name', 'LUXPOWER')->count());
     }
 
-    public function test_subcategory_with_products_cannot_be_deleted(): void
+    public function test_subcategory_with_products_can_be_deleted_and_products_lose_subcategory(): void
     {
         $category = Category::create(['name' => 'Baterías']);
         $subcategory = Subcategory::create(['category_id' => $category->id, 'name' => 'Litio']);
-        Product::create([
+        $product = Product::create([
             'category_id' => $category->id,
             'subcategory_id' => $subcategory->id,
             'sku' => 'BAT-LIT-01',
@@ -59,8 +59,124 @@ class SubcategoryManagementTest extends TestCase
 
         $response = $this->from('/productos/crear')->delete(route('subcategories.destroy', $subcategory));
 
-        $response->assertSessionHasErrors('subcategory');
-        $this->assertDatabaseHas('subcategories', ['id' => $subcategory->id]);
+        $response->assertRedirect();
+        $this->assertDatabaseMissing('subcategories', ['id' => $subcategory->id]);
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'category_id' => $category->id,
+            'subcategory_id' => null,
+        ]);
+    }
+
+    public function test_subcategory_products_endpoint_lists_its_products(): void
+    {
+        $category = Category::create(['name' => 'Baterías']);
+        $subcategory = Subcategory::create(['category_id' => $category->id, 'name' => 'Litio']);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'subcategory_id' => $subcategory->id,
+            'sku' => 'BAT-LIT-02',
+            'name' => 'Batería de litio 48V',
+            'purchase_price' => 500,
+            'sale_price' => 700,
+        ]);
+        Product::create([
+            'category_id' => $category->id,
+            'subcategory_id' => null,
+            'sku' => 'BAT-GEN-02',
+            'name' => 'Batería genérica',
+            'purchase_price' => 100,
+            'sale_price' => 150,
+        ]);
+
+        $this->getJson(route('subcategories.products', $subcategory))
+            ->assertOk()
+            ->assertJsonCount(1, 'products')
+            ->assertJsonPath('products.0.id', $product->id)
+            ->assertJsonPath('products.0.name', 'Batería de litio 48V');
+    }
+
+    public function test_category_with_products_and_subcategories_can_be_deleted(): void
+    {
+        $category = Category::create(['name' => 'Baterías']);
+        $subcategory = Subcategory::create(['category_id' => $category->id, 'name' => 'Litio']);
+        $otherCategory = Category::create(['name' => 'Montaje']);
+
+        $categoryProduct = Product::create([
+            'category_id' => $category->id,
+            'subcategory_id' => null,
+            'sku' => 'BAT-CAT-01',
+            'name' => 'Batería de categoría',
+            'purchase_price' => 100,
+            'sale_price' => 150,
+        ]);
+        $subcategoryProduct = Product::create([
+            'category_id' => $category->id,
+            'subcategory_id' => $subcategory->id,
+            'sku' => 'BAT-LIT-03',
+            'name' => 'Batería de subcategoría',
+            'purchase_price' => 200,
+            'sale_price' => 300,
+        ]);
+        $untouchedProduct = Product::create([
+            'category_id' => $otherCategory->id,
+            'subcategory_id' => null,
+            'sku' => 'MON-01',
+            'name' => 'Riel',
+            'purchase_price' => 10,
+            'sale_price' => 20,
+        ]);
+
+        $response = $this->delete(route('categories.destroy', $category));
+
+        $response->assertRedirect();
+        $this->assertDatabaseMissing('categories', ['id' => $category->id]);
+        $this->assertDatabaseMissing('subcategories', ['id' => $subcategory->id]);
+        $this->assertDatabaseHas('products', [
+            'id' => $categoryProduct->id,
+            'category_id' => null,
+            'subcategory_id' => null,
+        ]);
+        $this->assertDatabaseHas('products', [
+            'id' => $subcategoryProduct->id,
+            'category_id' => null,
+            'subcategory_id' => null,
+        ]);
+        $this->assertDatabaseHas('products', [
+            'id' => $untouchedProduct->id,
+            'category_id' => $otherCategory->id,
+        ]);
+    }
+
+    public function test_category_products_endpoint_lists_products_from_category_and_subcategories(): void
+    {
+        $category = Category::create(['name' => 'Baterías']);
+        $subcategory = Subcategory::create(['category_id' => $category->id, 'name' => 'Litio']);
+
+        $categoryProduct = Product::create([
+            'category_id' => $category->id,
+            'subcategory_id' => null,
+            'sku' => 'BAT-CAT-02',
+            'name' => 'Batería genérica',
+            'purchase_price' => 100,
+            'sale_price' => 150,
+        ]);
+        $subcategoryProduct = Product::create([
+            'category_id' => $category->id,
+            'subcategory_id' => $subcategory->id,
+            'sku' => 'BAT-LIT-04',
+            'name' => 'Batería de litio',
+            'purchase_price' => 200,
+            'sale_price' => 300,
+        ]);
+
+        $this->getJson(route('categories.products', $category))
+            ->assertOk()
+            ->assertJsonCount(2, 'products')
+            ->assertJsonCount(1, 'subcategories')
+            ->assertJsonPath('subcategories.0.id', $subcategory->id)
+            ->assertJsonFragment(['id' => $categoryProduct->id])
+            ->assertJsonFragment(['id' => $subcategoryProduct->id, 'subcategory' => 'Litio']);
     }
 
     public function test_empty_subcategory_can_be_deleted(): void

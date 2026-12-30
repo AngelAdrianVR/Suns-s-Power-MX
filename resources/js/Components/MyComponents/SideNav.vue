@@ -387,9 +387,11 @@ export default {
                         return {
                             ...item,
                             children: visibleChildren,
+                            // Las alertas se muestran en el grupo y en el submenú,
+                            // pero el grupo no se despliega automáticamente por tener pendientes.
                             isOpen: this.openMenus[item.label] !== undefined
                                 ? this.openMenus[item.label]
-                                : (isActiveGroup || Number(item.alertCount || 0) > 0)
+                                : isActiveGroup
                         };
                     }
                     return item;

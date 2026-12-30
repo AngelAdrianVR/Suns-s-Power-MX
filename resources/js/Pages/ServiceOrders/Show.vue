@@ -43,11 +43,18 @@ const props = defineProps({
     requires_breakdown_approval: { type: Boolean, default: false },
     can_view_product_costs: { type: Boolean, default: false },
     can_view_financials: Boolean,
+    is_technician: { type: Boolean, default: false },
+    is_engineer: { type: Boolean, default: false },
     documentation_steps: Array
 });
 
 const { hasPermission } = usePermissions();
 const { dialog, notification } = createDiscreteApi(['dialog', 'notification']);
+
+const simplifiedView = computed(() => props.is_technician || props.is_engineer);
+// Los técnicos instaladores también pueden ver y elaborar listados de material.
+const showItemsTab = computed(() => true);
+const showMonitoringTab = computed(() => !simplifiedView.value);
 
 // --- CONDICIONAMIENTO PREVIO (debe ir antes de activeTab) ---
 const allConditioningsCompleted = computed(() => {
@@ -70,19 +77,44 @@ const activeTab = ref(
         : 'gantt'
 );
 
+const isTabVisible = (name) => {
+    if (name === 'gantt') return hasPermission('tasks.view_board');
+    if (name === 'items') return showItemsTab.value;
+    if (name === 'monitoring') return showMonitoringTab.value;
+    return true;
+};
+
 onMounted(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const tab = urlParams.get('tab');
     if (tab) {
         activeTab.value = tab;
     }
+
+    if (!isTabVisible(activeTab.value)) {
+        activeTab.value = isTabVisible('gantt') ? 'gantt' : 'details';
+    }
 });
 
 const handleTabChange = (name) => {
+    if (!isTabVisible(name)) {
+        name = isTabVisible('gantt') ? 'gantt' : 'details';
+    }
+
     activeTab.value = name;
     const url = new URL(window.location.href);
     url.searchParams.set('tab', name);
     window.history.replaceState({}, '', url);
+};
+
+// Evidencias que pertenecen a la tarea seleccionada (para resaltarlas en la pestaña de evidencias).
+const highlightedEvidenceIds = ref([]);
+const highlightEvidenceTaskTitle = ref('');
+
+const openEvidencesFromTask = (payload = {}) => {
+    highlightedEvidenceIds.value = Array.isArray(payload?.evidenceIds) ? [...payload.evidenceIds] : [];
+    highlightEvidenceTaskTitle.value = payload?.taskTitle || '';
+    handleTabChange('files');
 };
 
 // NUEVO: Función para hacer el salto automático de pestaña y arreglar la carga de imagen en producción
@@ -628,6 +660,7 @@ const handleDocumentationSelect = (key) => {
 
                 <div class="flex flex-wrap items-center gap-2">
                     <n-button
+                        v-if="!is_technician"
                         ref="reconcileButtonRef"
                         @click="openMaterialReportModal"
                         :class="{'animate-attention': isPulseActive}"
@@ -642,7 +675,7 @@ const handleDocumentationSelect = (key) => {
                         {{ hasNoMaterials ? 'Sin materiales' : (materialsReported ? 'Material Conciliado' : 'Conciliar Material') }}
                     </n-button>
 
-                    <n-button type="primary" secondary @click="showPaymentReceptionModal = true">
+                    <n-button v-if="!simplifiedView" type="primary" secondary @click="showPaymentReceptionModal = true">
                         <template #icon><n-icon><CashOutline /></n-icon></template>
                         Registrar pago
                     </n-button>
@@ -695,11 +728,45 @@ const handleDocumentationSelect = (key) => {
         </template>
 
         <div class="pb-8 min-h-screen">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div class="max-w-7xl mx-auto px-0 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
+
+                <!-- Resumen compacto para Técnico Instalador / Ingeniero Responsable -->
+                <div v-if="simplifiedView" class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-5 space-y-3">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Cliente</div>
+                            <div class="text-base font-bold text-gray-900 uppercase truncate">{{ order.client?.name || 'Sin cliente' }}</div>
+                            <div class="mt-1 flex items-start gap-1.5 text-xs text-gray-600">
+                                <n-icon size="15" class="text-rose-500 mt-0.5"><LocationOutline /></n-icon>
+                                <span>{{ formattedAddress }}</span>
+                            </div>
+                        </div>
+                        <div class="text-left sm:text-right">
+                            <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Progreso</div>
+                            <div class="text-sm font-bold text-gray-800">{{ generalProgress }}%</div>
+                            <div class="text-xs text-gray-500">{{ completedTasks }} de {{ totalTasks }} tareas</div>
+                        </div>
+                    </div>
+                    <div class="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
+                        <div
+                            class="h-full rounded-full transition-all duration-500"
+                            :class="generalProgress === 100 ? 'bg-emerald-500' : 'bg-gray-700'"
+                            :style="{ width: generalProgress + '%' }"
+                        ></div>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-3 text-xs">
+                        <a v-if="mapsSearchUrl" :href="mapsSearchUrl" target="_blank" rel="noopener" class="font-medium text-blue-600 hover:underline">
+                            Ver en Google Maps ↗
+                        </a>
+                        <a v-if="googleMapsUrl" :href="googleMapsUrl" target="_blank" rel="noopener" class="font-medium text-blue-600 hover:underline">
+                            Cómo llegar ↗
+                        </a>
+                    </div>
+                </div>
 
                 <!-- Resumen principal + Ubicación -->
-                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 lg:col-span-2 flex flex-col">
+                <div v-else class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-6 lg:col-span-2 flex flex-col">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
                             <div>
                                 <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Cliente</div>
@@ -794,7 +861,7 @@ const handleDocumentationSelect = (key) => {
                         </div>
                     </div>
 
-                    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col">
+                    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-6 flex flex-col">
                         <div class="flex items-center gap-2 text-gray-900 font-semibold mb-3">
                             <n-icon size="20" class="text-gray-500"><LocationOutline /></n-icon>
                             <span>Ubicación</span>
@@ -822,6 +889,7 @@ const handleDocumentationSelect = (key) => {
                                     >
                                         <template #icon><n-icon :size="14"><CreateOutline /></n-icon></template>
                                     </n-button>
+                                    <PermissionTooltip permission="service_orders.edit" placement="top" :size="11" />
                                 </div>
                                 <div v-else class="flex items-center gap-2 text-sm text-gray-400 italic">
                                     <span>Sin coordenadas registradas</span>
@@ -832,6 +900,7 @@ const handleDocumentationSelect = (key) => {
                                     >
                                         Agregar
                                     </n-button>
+                                    <PermissionTooltip permission="service_orders.edit" placement="top" :size="11" />
                                 </div>
                             </div>
 
@@ -910,21 +979,37 @@ const handleDocumentationSelect = (key) => {
                 </div>
 
                 <div class="bg-white rounded-3xl shadow-lg border border-gray-100 overflow-hidden min-h-[500px]">
-                    <n-tabs type="line" size="large" animated class="px-6 pt-4" :value="activeTab" @update:value="handleTabChange">
+                    <n-tabs type="line" size="large" animated class="px-3 sm:px-6 pt-2 sm:pt-4" :value="activeTab" @update:value="handleTabChange">
                         
                         <n-tab-pane v-if="hasPermission('tasks.view_board')" name="gantt">
                             <template #tab>
                                 <div class="flex items-center gap-1.5">
-                                    <span>Cronograma y Tareas</span>
+                                    <span>{{ simplifiedView ? 'Mis Tareas' : 'Cronograma y Tareas' }}</span>
                                     <PermissionTooltip permission="tasks.view_board" placement="top" :size="12" />
                                 </div>
                             </template>
-                            <div class="py-4 space-y-6">
-                                <TaskGanttChart :tasks="diagram_data" :order-id="order.id" :assignable-users="assignable_users" />
+                            <div class="py-2 sm:py-4 space-y-4 sm:space-y-6">
+                                <TaskGanttChart
+                                    :tasks="diagram_data"
+                                    :order-id="order.id"
+                                    :assignable-users="assignable_users"
+                                    :simplified="simplifiedView"
+                                    @open-evidences="openEvidencesFromTask"
+                                />
                             </div>
                         </n-tab-pane>
 
-                        <n-tab-pane name="items" tab="Materiales y Productos">
+                        <!-- NUEVO: Agregamos el listener @upload-success para forzar el rebote -->
+                        <n-tab-pane name="files" tab="Evidencias y Documentos">
+                            <OrderFilesTab
+                                :order="order"
+                                :highlight-evidence-ids="highlightedEvidenceIds"
+                                :highlight-task-title="highlightEvidenceTaskTitle"
+                                @upload-success="bounceTab"
+                            />
+                        </n-tab-pane>
+
+                        <n-tab-pane v-if="showItemsTab" name="items" tab="Materiales y Productos">
                              <OrderItemsTab 
                                 :order="order" 
                                 :available_products="available_products" 
@@ -944,7 +1029,7 @@ const handleDocumentationSelect = (key) => {
                             <OrderDetailsTab :order="order" />
                         </n-tab-pane>
 
-                        <n-tab-pane name="monitoring">
+                        <n-tab-pane v-if="showMonitoringTab" name="monitoring">
                             <template #tab>
                                 <div class="flex items-center gap-1.5">
                                     <n-icon size="18"><PulseOutline /></n-icon>
@@ -959,11 +1044,6 @@ const handleDocumentationSelect = (key) => {
                                 </div>
                             </template>
                             <OrderMonitoringTab :order="order" />
-                        </n-tab-pane>
-
-                        <!-- NUEVO: Agregamos el listener @upload-success para forzar el rebote -->
-                        <n-tab-pane name="files" tab="Evidencias y Documentos">
-                            <OrderFilesTab :order="order" @upload-success="bounceTab" />
                         </n-tab-pane>
 
                         <n-tab-pane name="conditioning"

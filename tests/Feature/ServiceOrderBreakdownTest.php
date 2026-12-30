@@ -146,13 +146,20 @@ class ServiceOrderBreakdownTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('ServiceOrders/Breakdowns/Pending')
                 ->has('breakdowns.data', 1)
-                ->where('can_approve', true)
+                ->where('can_approve', false)
             );
         $this->actingAs($commercial)
             ->get(route('service-orders.breakdowns.pending'))
             ->assertInertia(fn (Assert $page) => $page
                 ->component('ServiceOrders/Breakdowns/Pending')
                 ->where('can_approve', false)
+            );
+        $this->actingAs($director)
+            ->get(route('service-orders.breakdowns.pending'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('ServiceOrders/Breakdowns/Pending')
+                ->has('breakdowns.data', 1)
+                ->where('can_approve', true)
             );
 
         $breakdown->load(['items.product.category', 'items.product.subcategory', 'items.product.media', 'signatures.user', 'createdBy', 'confirmedBy']);
@@ -190,8 +197,13 @@ class ServiceOrderBreakdownTest extends TestCase
             'signature' => $this->signature(),
         ])->assertForbidden();
 
-        // Gerente de Operaciones aprueba con firma.
-        $confirm = $this->actingAs($operations)->post(route('service-orders.breakdown.confirm', $order), [
+        // Gerente de Operaciones tampoco puede aprobar: solo el Director General firma la aprobación.
+        $this->actingAs($operations)->post(route('service-orders.breakdown.confirm', $order), [
+            'signature' => $this->signature(),
+        ])->assertForbidden();
+
+        // Director General aprueba con firma.
+        $confirm = $this->actingAs($director)->post(route('service-orders.breakdown.confirm', $order), [
             'signature' => $this->signature(),
             'notes' => 'Revisado sin observaciones',
         ]);
@@ -199,11 +211,11 @@ class ServiceOrderBreakdownTest extends TestCase
 
         $breakdown->refresh();
         $this->assertSame(ServiceOrderBreakdown::STATUS_CONFIRMED, $breakdown->status);
-        $this->assertSame($operations->id, $breakdown->confirmed_by);
+        $this->assertSame($director->id, $breakdown->confirmed_by);
         $this->assertDatabaseHas('service_order_breakdown_signatures', [
             'service_order_breakdown_id' => $breakdown->id,
             'action' => ServiceOrderBreakdownSignature::ACTION_CONFIRMATION,
-            'user_id' => $operations->id,
+            'user_id' => $director->id,
         ]);
 
         // Un despiece terminado solo puede ser modificado por el Director General.
@@ -251,7 +263,7 @@ class ServiceOrderBreakdownTest extends TestCase
         ]);
     }
 
-    public function test_management_role_submitting_breakdown_confirms_it_directly(): void
+    public function test_management_role_submission_requires_director_approval_and_notifies_directors(): void
     {
         Storage::fake('public');
         [$branch, $technician, $operations, $commercial, $director, $order, $product] = $this->makeScenario();
@@ -266,8 +278,30 @@ class ServiceOrderBreakdownTest extends TestCase
         $submit->assertRedirect();
 
         $breakdown = ServiceOrderBreakdown::firstOrFail();
+        $this->assertSame(ServiceOrderBreakdown::STATUS_PENDING_CONFIRMATION, $breakdown->status);
+        $this->assertNull($breakdown->confirmed_by);
+        $this->assertNull($breakdown->confirmed_at);
+
+        // El Director General recibe la notificación para firmar el despiece.
+        $this->assertCount(1, $director->fresh()->unreadNotifications);
+        $notification = $director->fresh()->unreadNotifications->first();
+        $this->assertSame('breakdown_approval', $notification->data['type']);
+        $this->assertSame($breakdown->id, $notification->data['breakdown_id']);
+        $this->assertStringContainsString('tab=items', $notification->data['url']);
+
+        // El formato del cliente no puede generarse antes de la firma del Director General.
+        $this->actingAs($operations)
+            ->get(route('service-orders.breakdown.client-format', $order))
+            ->assertRedirect();
+
+        // El Director General aprueba y firma el despiece.
+        $this->actingAs($director)->post(route('service-orders.breakdown.confirm', $order), [
+            'signature' => $this->signature(),
+        ])->assertRedirect();
+
+        $breakdown->refresh();
         $this->assertSame(ServiceOrderBreakdown::STATUS_CONFIRMED, $breakdown->status);
-        $this->assertSame($operations->id, $breakdown->confirmed_by);
+        $this->assertSame($director->id, $breakdown->confirmed_by);
         $this->assertNotNull($breakdown->confirmed_at);
     }
 
@@ -284,6 +318,9 @@ class ServiceOrderBreakdownTest extends TestCase
         ])->assertRedirect();
 
         $breakdown = ServiceOrderBreakdown::firstOrFail();
+        $this->actingAs($director)->post(route('service-orders.breakdown.confirm', $order), [
+            'signature' => $this->signature(),
+        ])->assertRedirect();
         auth()->logout();
 
         $this->post(route('public.service-orders.breakdown.client-sign', [$order->id, $breakdown->public_token]), [
@@ -323,6 +360,9 @@ class ServiceOrderBreakdownTest extends TestCase
         ])->assertRedirect();
 
         $breakdown = ServiceOrderBreakdown::firstOrFail();
+        $this->actingAs($director)->post(route('service-orders.breakdown.confirm', $order), [
+            'signature' => $this->signature(),
+        ])->assertRedirect();
         auth()->logout();
 
         $this->post(route('public.service-orders.breakdown.client-sign', [$order->id, $breakdown->public_token]), [
@@ -357,6 +397,9 @@ class ServiceOrderBreakdownTest extends TestCase
         ])->assertRedirect();
 
         $breakdown = ServiceOrderBreakdown::firstOrFail();
+        $this->actingAs($director)->post(route('service-orders.breakdown.confirm', $order), [
+            'signature' => $this->signature(),
+        ])->assertRedirect();
         $this->assertNotEmpty($breakdown->public_token);
 
         $publicUrl = route('public.service-orders.breakdown.client-format', [$order->id, $breakdown->public_token]);
@@ -413,6 +456,9 @@ class ServiceOrderBreakdownTest extends TestCase
         ])->assertRedirect();
 
         $breakdown = ServiceOrderBreakdown::firstOrFail();
+        $this->actingAs($director)->post(route('service-orders.breakdown.confirm', $order), [
+            'signature' => $this->signature(),
+        ])->assertRedirect();
 
         $this->actingAs($operations)
             ->get(route('service-orders.breakdown.client-format', $order))
@@ -464,6 +510,13 @@ class ServiceOrderBreakdownTest extends TestCase
         ])->assertRedirect();
 
         $breakdown = ServiceOrderBreakdown::firstOrFail();
+        $this->assertSame(ServiceOrderBreakdown::STATUS_PENDING_CONFIRMATION, $breakdown->status);
+
+        $this->actingAs($director)->post(route('service-orders.breakdown.confirm', $order), [
+            'signature' => $this->signature(),
+        ])->assertRedirect();
+
+        $breakdown->refresh();
         $this->assertSame(ServiceOrderBreakdown::STATUS_CONFIRMED, $breakdown->status);
 
         $this->assertTrue($breakdown->presentFor($commercial)['can']['manage_items']);

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { useForm, router } from '@inertiajs/vue3';
+import { useForm } from '@inertiajs/vue3';
 import {
     NButton,
     NCard,
@@ -10,13 +10,13 @@ import {
     NList,
     NListItem,
     NModal,
-    NPopconfirm,
     NSelect,
     NThing,
     createDiscreteApi,
 } from 'naive-ui';
 import { AddOutline, ListOutline, TrashOutline } from '@vicons/ionicons5';
 import { sameId } from '@/utils/productTaxonomy';
+import TaxonomyDeleteModal from './TaxonomyDeleteModal.vue';
 
 const props = defineProps({
     show: { type: Boolean, default: false },
@@ -27,6 +27,9 @@ const props = defineProps({
 const emit = defineEmits(['update:show', 'deleted']);
 
 const { notification } = createDiscreteApi(['notification']);
+
+const showDeleteModal = ref(false);
+const deleteTarget = ref(null);
 
 const selectedCategoryId = ref(null);
 
@@ -75,19 +78,13 @@ const createSubcategory = () => {
     });
 };
 
-const deleteSubcategory = (subcategory) => {
-    router.delete(route('subcategories.destroy', subcategory.id), {
-        preserveScroll: true,
-        preserveState: true,
-        onSuccess: () => {
-            notification.success({ title: 'Éxito', content: 'Subcategoría eliminada', duration: 2000 });
-            emit('deleted', subcategory.id);
-        },
-        onError: (errors) => {
-            const message = errors?.subcategory || 'No se pudo eliminar la subcategoría.';
-            notification.error({ title: 'Error', content: message, duration: 4000 });
-        },
-    });
+const openDeleteModal = (subcategory) => {
+    deleteTarget.value = subcategory;
+    showDeleteModal.value = true;
+};
+
+const handleSubcategoryDeleted = (subcategoryId) => {
+    emit('deleted', subcategoryId);
 };
 </script>
 
@@ -159,18 +156,9 @@ const deleteSubcategory = (subcategory) => {
                     <n-list v-if="selectedCategory" hoverable>
                         <n-list-item v-for="subcategory in subcategories" :key="subcategory.id">
                             <template #suffix>
-                                <n-popconfirm
-                                    positive-text="Sí, eliminar"
-                                    negative-text="Cancelar"
-                                    @positive-click="deleteSubcategory(subcategory)"
-                                >
-                                    <template #trigger>
-                                        <n-button size="tiny" type="error" ghost circle>
-                                            <template #icon><n-icon><TrashOutline /></n-icon></template>
-                                        </n-button>
-                                    </template>
-                                    ¿Estás seguro de eliminar "{{ subcategory.name }}"?
-                                </n-popconfirm>
+                                <n-button size="tiny" type="error" ghost circle @click="openDeleteModal(subcategory)">
+                                    <template #icon><n-icon><TrashOutline /></n-icon></template>
+                                </n-button>
                             </template>
                             <n-thing :title="subcategory.name" />
                         </n-list-item>
@@ -193,4 +181,11 @@ const deleteSubcategory = (subcategory) => {
             </template>
         </n-card>
     </n-modal>
+
+    <TaxonomyDeleteModal
+        v-model:show="showDeleteModal"
+        kind="subcategory"
+        :target="deleteTarget"
+        @deleted="handleSubcategoryDeleted"
+    />
 </template>

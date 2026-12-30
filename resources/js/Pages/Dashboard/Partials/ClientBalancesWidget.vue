@@ -47,6 +47,7 @@ const goToShow = (id) => {
         <template #header-extra>
             <div class="flex items-center gap-2">
                 <PermissionTooltip permission="clients.view_balance" placement="bottom" :size="13" />
+                <PermissionTooltip permission="clients.index" placement="bottom" :size="12" />
                 <!-- Ocultamos también este enlace si el usuario no tiene permisos de ver el índice de clientes -->
                 <Link v-if="hasPermission('clients.index')" :href="route('clients.index')" class="text-sm text-blue-600 hover:text-blue-800 font-medium">
                     Clientes
@@ -80,6 +81,7 @@ const goToShow = (id) => {
 
                             <div class="flex gap-2">
                                 <!-- Botón Abonar -->
+                                <PermissionTooltip permission="collection.create" placement="top" :size="11" />
                                 <n-tooltip v-if="hasPermission('collection.create')" trigger="hover">
                                     <template #trigger>
                                         <n-button 
