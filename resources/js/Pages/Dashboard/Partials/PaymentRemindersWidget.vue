@@ -90,6 +90,7 @@ const sendReminder = async (channel) => {
         <template #header-extra>
             <div class="flex items-center gap-2">
                 <PermissionTooltip permission="collection.show" placement="bottom" :size="13" />
+                <PermissionTooltip permission="clients.index" placement="bottom" :size="12" />
                 <Link v-if="hasPermission('clients.index')" :href="route('clients.index')" class="text-sm text-blue-600 hover:text-blue-800 font-medium">
                     Ver clientes
                 </Link>
@@ -148,6 +149,7 @@ const sendReminder = async (channel) => {
                                 </n-tooltip>
 
                                 <!-- Recordatorio -->
+                                <PermissionTooltip permission="collection.create" placement="top" :size="11" />
                                 <n-tooltip v-if="hasPermission('collection.create') && (p.has_email || p.has_phone)" trigger="hover">
                                     <template #trigger>
                                         <n-button

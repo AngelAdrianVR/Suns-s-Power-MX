@@ -227,7 +227,6 @@ class ServiceOrderBreakdown extends Model
 
         $canCreate = $user?->canCreateMaterialBreakdown() ?? false;
         $canCorrect = $user?->canCorrectMaterialBreakdown() ?? false;
-        $canApprove = $user?->canApproveMaterialBreakdown() ?? false;
         $isDirector = $user?->isDirectorGeneral() ?? false;
         $canSign = $user?->canSignMaterialBreakdownModifications() ?? false;
         $canManageItems = $user?->canManageMaterialBreakdownItems() ?? false;
@@ -292,14 +291,14 @@ class ServiceOrderBreakdown extends Model
                 'edit' => $canEditDraft,
                 'manage_items' => $canManageItems && $this->exists,
                 'correct' => $canCorrectNow,
-                'confirm' => $canApprove && $this->status === self::STATUS_PENDING_CONFIRMATION,
+                'confirm' => $isDirector && $this->status === self::STATUS_PENDING_CONFIRMATION,
                 'sign' => $canSign,
                 'sign_client' => $user !== null
                     && $this->isConfirmed()
                     && $clientSignature === null
                     && ($user->canCreateMaterialBreakdown()
                         || $user->canCorrectMaterialBreakdown()
-                        || $user->canApproveMaterialBreakdown()),
+                        || $isDirector),
                 'view_costs' => $canViewCosts,
             ],
         ];

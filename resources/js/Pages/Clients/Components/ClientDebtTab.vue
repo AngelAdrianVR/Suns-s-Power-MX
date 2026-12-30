@@ -4,6 +4,7 @@ import { router, Link } from '@inertiajs/vue3';
 import axios from 'axios';
 import { usePermissions } from '@/Composables/usePermissions';
 import { useSecureFile } from '@/Composables/useSecureFile';
+import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
 import {
     NDataTable, NTag, NIcon, NButton, NModal, NCard, NTimeline,
     NTimelineItem, NSelect, NBadge, NAlert, NEmpty, NSpin,
@@ -456,6 +457,7 @@ const columns = [
                     <div class="w-2 h-2 rounded-full bg-emerald-500"></div>
                     <h4 class="text-xs font-bold text-gray-700 uppercase tracking-wider">Proyección Mensual</h4>
                     <span class="text-[10px] text-gray-400 ml-1">— Próximos 12 meses</span>
+                    <PermissionTooltip permission="collection.view_global_totals" placement="top" :size="12" />
                 </div>
                 <!-- <div class="flex items-center gap-3 text-[10px]">
                     <span class="text-gray-700 font-bold">A recibir: <span class="text-gray-900 text-xs">{{ formatCurrency(grandTotalProjected) }}</span></span>
@@ -774,6 +776,7 @@ const columns = [
                                         >Sin comprobante</span>
 
                                         <template v-if="portalPayment.status === 'En revisión' && canValidatePortalPayments">
+                                            <PermissionTooltip permission="validar_abonos" placement="top" :size="11" />
                                             <n-button
                                                 size="tiny"
                                                 type="success"

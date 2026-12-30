@@ -273,11 +273,11 @@ const submitInternalSignature = () => {
                             />
                             <span class="text-2xl font-black tracking-tight text-gray-900">{{ companyName }}</span>
                         </div>
-                        <h1 class="mt-3 text-2xl font-black text-gray-900">Formato de materiales eléctricos utilizados</h1>
+                        <h1 class="mt-3 text-xl font-black text-gray-900">Formato de materiales eléctricos utilizados</h1>
                         <p class="mt-1 text-sm text-gray-500">Conformidad del cliente con el trabajo realizado y despiece</p>
                     </div>
                     <div class="text-sm text-gray-600 sm:text-right">
-                        <p class="font-bold text-gray-900">Orden de Servicio {{ orderNumber }}</p>
+                        <p class="font-bold text-gray-900">Servicio {{ orderNumber }}</p>
                         <p v-if="order.completion_date">Fecha de servicio: {{ order.completion_date }}</p>
                         <p v-else>Fecha de emisión: {{ order.created_at }}</p>
                     </div>
@@ -524,7 +524,7 @@ const submitInternalSignature = () => {
                     </div>
 
                     <div v-if="!is_public && breakdown && !breakdown.is_confirmed" class="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 print:hidden">
-                        El despiece debe estar aprobado por el Gerente de Operaciones o Director General antes de recabar la firma del cliente.
+                        El despiece debe estar aprobado y firmado por el Director General antes de recabar la firma del cliente.
                     </div>
 
                     <div v-if="!is_public && isLocked" class="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 print:hidden">

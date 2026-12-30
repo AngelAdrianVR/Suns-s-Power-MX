@@ -98,13 +98,16 @@ const paymentColumns = [
         align: 'center',
         render(row) {
             if (!hasPermission('collection.delete')) return null;
-            return h(NTooltip, { trigger: 'hover' }, {
-                trigger: () => h(NButton, {
-                    circle: true, size: 'small', quaternary: true, type: 'error',
-                    onClick: () => handleDeletePayment(row)
-                }, { icon: () => h(NIcon, null, { default: () => h(TrashOutline) }) }),
-                default: () => 'Eliminar Abono'
-            });
+            return h('div', { class: 'flex items-center justify-center gap-0.5' }, [
+                h(PermissionTooltip, { permission: 'collection.delete', placement: 'left', size: 11 }),
+                h(NTooltip, { trigger: 'hover' }, {
+                    trigger: () => h(NButton, {
+                        circle: true, size: 'small', quaternary: true, type: 'error',
+                        onClick: () => handleDeletePayment(row)
+                    }, { icon: () => h(NIcon, null, { default: () => h(TrashOutline) }) }),
+                    default: () => 'Eliminar Abono'
+                }),
+            ]);
         }
     }
 ];

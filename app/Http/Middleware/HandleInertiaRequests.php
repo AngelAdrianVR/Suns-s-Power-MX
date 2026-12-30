@@ -63,7 +63,7 @@ class HandleInertiaRequests extends Middleware
             $canViewPendingBreakdowns = $user->canViewPendingMaterialBreakdowns();
             $materialBreakdownAlerts = [
                 'can_view' => $canViewPendingBreakdowns,
-                'can_approve' => $user->canApproveMaterialBreakdown(),
+                'can_approve' => $user->isDirectorGeneral(),
                 'pending_count' => $canViewPendingBreakdowns
                     ? ServiceOrderBreakdown::query()
                         ->where('status', ServiceOrderBreakdown::STATUS_PENDING_CONFIRMATION)
@@ -71,6 +71,31 @@ class HandleInertiaRequests extends Middleware
                         ->count()
                     : 0,
             ];
+        }
+
+        $effectivePermissions = $user ? $user->getAllPermissions()->pluck('name') : collect();
+        if ($user) {
+            $rolePermissions = collect();
+            if ($user->canViewClientsDirectory()) {
+                $rolePermissions->push('clients.index');
+            }
+            if ($user->canViewSalesAmounts()) {
+                $rolePermissions->push('sales.view_sales_amount');
+            }
+            if ($user->canViewClientBalance()) {
+                $rolePermissions->push('clients.view_balance');
+            }
+            if ($user->canViewPaymentSchedule()) {
+                $rolePermissions->push('collection.show');
+            }
+            if ($user->canViewMaterialReconciliations()) {
+                $rolePermissions->push('warehouse.reconciliation');
+            }
+
+            $effectivePermissions = $effectivePermissions
+                ->merge($rolePermissions)
+                ->unique()
+                ->values();
         }
 
         return [
@@ -87,7 +112,7 @@ class HandleInertiaRequests extends Middleware
                 
                 // Enviamos TODOS los permisos directos y heredados (ej: ['crear_producto', 'ver_reportes'])
                 // pluck('name') extrae solo el string del nombre para no enviar objetos pesados
-                'permissions' => $user ? $user->getAllPermissions()->pluck('name') : [],
+                'permissions' => $effectivePermissions,
 
                 // Enviamos la sucursal actual seleccionada en la sesión
                 'current_branch' => $request->session()->get('current_branch_id'),

@@ -16,7 +16,7 @@ class ServiceOrderBreakdownSignature extends Model
 
     public const ACTION_LABELS = [
         self::ACTION_ELABORATION => 'Elaborado y firmado por',
-        self::ACTION_CONFIRMATION => 'Aprobación de despiece de técnico instalador',
+        self::ACTION_CONFIRMATION => 'Aprobación de despiece · Director General',
         self::ACTION_CORRECTION => 'Corrección de lista de despiece',
         self::ACTION_CLIENT => 'Conformidad del cliente',
         self::ACTION_INTERNAL => 'Firma interna ERP',

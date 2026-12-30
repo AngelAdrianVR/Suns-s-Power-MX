@@ -11,6 +11,7 @@ import {
     DocumentTextOutline, ReaderOutline, CopyOutline, CreateOutline, AddOutline
 } from '@vicons/ionicons5';
 import { usePermissions } from '@/Composables/usePermissions';
+import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
 
 const props = defineProps({
     order: Object
@@ -224,7 +225,7 @@ const saveNotes = async () => {
 </script>
 
 <template>
-    <div class="p-2 md:p-4 w-full space-y-6">
+    <div class="p-1 sm:p-2 md:p-4 w-full space-y-4 sm:space-y-6">
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <!-- Información General y Seguimiento -->
             <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden lg:col-span-2">
@@ -304,6 +305,7 @@ const saveNotes = async () => {
                 <div class="flex items-center gap-2 px-5 py-4 border-b border-gray-100">
                     <n-icon size="20" class="text-indigo-600"><ReaderOutline /></n-icon>
                     <h4 class="font-bold text-gray-900">Notas Operativas</h4>
+                    <PermissionTooltip permission="service_orders.edit" placement="top" :size="12" />
                 </div>
 
                 <div class="p-5 flex-1 flex flex-col">
@@ -399,6 +401,7 @@ const saveNotes = async () => {
                         >
                             <template #icon><n-icon :size="14"><CreateOutline /></n-icon></template>
                         </n-button>
+                        <PermissionTooltip permission="service_orders.edit" placement="top" :size="11" />
                     </div>
 
                     <template v-if="!isEditingEquipment">
