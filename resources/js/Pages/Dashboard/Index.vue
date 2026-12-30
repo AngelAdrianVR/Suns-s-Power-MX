@@ -557,7 +557,10 @@ const formatCurrency = (value) => {
                 </div>
 
                 <!-- WIDGET: CONFIRMACIÓN DE PAGOS EN EFECTIVO -->
-                <div class="mb-8">
+                <div v-if="hasPermission('collection.view_pending_payments')" class="mb-8 relative">
+                    <div class="absolute top-3 right-3 z-10">
+                        <PermissionTooltip permission="collection.view_pending_payments" placement="left" :size="14" />
+                    </div>
                     <PaymentReceptionsWidget
                         :receptions="paymentReceptions"
                         @changed="handlePaymentReceptionChanged"

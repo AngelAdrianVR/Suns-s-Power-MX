@@ -534,7 +534,11 @@ Route::post('/clients/{client}/documents', [ClientController::class, 'uploadDocu
 
 
 // ---------------------------- Rutas de categorías --------------------------------
+Route::get('categories/{category}/products', [CategoryController::class, 'products'])
+    ->name('categories.products');
 Route::resource('categories', CategoryController::class);
+Route::get('subcategories/{subcategory}/products', [\App\Http\Controllers\SubcategoryController::class, 'products'])
+    ->name('subcategories.products');
 Route::resource('subcategories', \App\Http\Controllers\SubcategoryController::class)
     ->only(['store', 'destroy']);
 
@@ -556,6 +560,8 @@ Route::middleware('auth')->group(function () {
         ->name('payment-receptions.show');
     Route::delete('/payment-receptions/{paymentReception}', [PaymentReceptionController::class, 'destroy'])
         ->name('payment-receptions.destroy');
+    Route::delete('/payment-receptions/{paymentReception}/cancel', [PaymentReceptionController::class, 'cancel'])
+        ->name('payment-receptions.cancel');
     Route::post('/payment-receptions/{paymentReception}/gerencia-confirm', [PaymentReceptionController::class, 'confirmManagement'])
         ->name('payment-receptions.gerencia-confirm');
     Route::post('/payment-receptions/{paymentReception}/resolve', [PaymentReceptionController::class, 'resolve'])

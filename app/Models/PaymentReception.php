@@ -166,6 +166,48 @@ class PaymentReception extends Model
     }
 
     /**
+     * ¿Existe alguna firma/confirmación distinta a la recepción inicial del creador?
+     */
+    public function hasSignaturesFromOthers(): bool
+    {
+        $this->loadMissing('signatures');
+
+        return $this->signatures->contains(function (PaymentReceptionSignature $signature) {
+            if ($signature->action !== PaymentReceptionSignature::ACTION_RECEPTION) {
+                return true;
+            }
+
+            return $signature->user_id !== null
+                && (int) $signature->user_id !== (int) $this->received_by;
+        });
+    }
+
+    /**
+     * Solo el usuario que registró el abono puede cancelarlo, siempre que
+     * nadie más lo haya confirmado y todavía no exista un pago generado.
+     */
+    public function canBeCancelledBy(?User $user): bool
+    {
+        if (! $user || ! $this->exists) {
+            return false;
+        }
+
+        if ($this->payment_id) {
+            return false;
+        }
+
+        if ((int) $this->received_by !== (int) $user->id) {
+            return false;
+        }
+
+        if (! $this->isPendingManagement()) {
+            return false;
+        }
+
+        return ! $this->hasSignaturesFromOthers();
+    }
+
+    /**
      * Roles de Gerencia que todavía pueden firmar su confirmación.
      * Con una sola firma de Gerencia el paso queda cubierto.
      */
@@ -324,8 +366,14 @@ class PaymentReception extends Model
 
         return [
             'id' => $this->id,
+            'client_id' => $this->client_id,
+            'service_order_id' => $this->service_order_id,
+            'payment_installment_id' => $this->payment_installment_id,
+            'is_liquidation' => (bool) $this->is_liquidation,
             'status' => $status,
             'status_label' => $this->statusLabel(),
+            'confirmation_status' => $status === self::STATUS_CONFIRMED ? 'confirmed' : 'pending',
+            'confirmation_status_label' => $status === self::STATUS_CONFIRMED ? 'Confirmado' : 'Pendiente por confirmar',
             'status_color' => self::STATUS_COLORS[$status] ?? 'default',
             'next_step' => $this->nextStepLabel(),
             'amount' => (float) $this->amount,
@@ -393,6 +441,7 @@ class PaymentReception extends Model
                 'management_roles' => $availableManagementRoles,
                 'resolve' => $user !== null && $status === self::STATUS_IRREGULARITY && $user->isDirectorGeneral(),
                 'confirm' => $user !== null && $status === self::STATUS_PENDING_CONFIRMATION && $user->isDirectorGeneral(),
+                'cancel' => $this->canBeCancelledBy($user),
             ],
         ];
     }

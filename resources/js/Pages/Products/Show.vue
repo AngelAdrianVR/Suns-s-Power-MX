@@ -142,7 +142,7 @@ const formattedPrice = computed(() => {
 
 const stockStatus = computed(() => {
     if (props.product.stock <= 0) return { type: 'error', text: 'Agotado', color: 'bg-red-100 text-red-600' };
-    if (props.product.stock <= props.product.min_stock) return { type: 'warning', text: 'Stock Bajo', color: 'bg-amber-100 text-amber-600' };
+    if (props.product.min_stock > 0 && props.product.stock <= props.product.min_stock) return { type: 'warning', text: 'Stock Bajo', color: 'bg-amber-100 text-amber-600' };
     return { type: 'success', text: 'Disponible', color: 'bg-green-100 text-green-600' };
 });
 

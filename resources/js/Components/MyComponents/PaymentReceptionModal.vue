@@ -654,9 +654,9 @@ const submit = async () => {
         });
 
         notification.success({
-            title: 'Pago registrado',
-            content: data.message || 'El pago quedó registrado y pendiente de confirmación.',
-            duration: 4500,
+            title: 'Abono pendiente por confirmar',
+            content: data.message || 'El abono quedó pendiente por confirmar y no se reflejará en el saldo del cliente hasta que se confirme.',
+            duration: 6000,
         });
 
         emit('created', data.payment_reception);
@@ -995,7 +995,7 @@ onBeforeUnmount(() => {
                             Guarda el plan de pago para continuar.
                         </template>
                         <template v-else>
-                            El pago queda registrado y pendiente de confirmación por Gerencia.
+                            El abono quedará como "Pendiente por confirmar" y no se reflejará en el saldo hasta que se confirme.
                         </template>
                     </span>
                     <div class="flex justify-end gap-2">
