@@ -3,6 +3,7 @@ import { ref, reactive, computed, onMounted, onBeforeUnmount, h } from 'vue';
 import { router } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import EvidenceModal from './Components/EvidenceModal.vue';
+import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
 import {
     NButton,
     NIcon,
@@ -443,7 +444,10 @@ const selectedIncidentLabel = computed(() => {
                 <div class="xl:col-span-2 bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                         <div class="space-y-1">
-                            <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">Mi jornada de hoy</p>
+                            <p class="text-xs font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-1">
+                                Mi jornada de hoy
+                                <PermissionTooltip permission="attendance.clock" placement="top" :size="11" />
+                            </p>
 
                             <template v-if="!today">
                                 <h2 class="text-xl font-bold text-gray-800">Sin registro de entrada</h2>
@@ -606,17 +610,27 @@ const selectedIncidentLabel = computed(() => {
                 <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
                     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                         <div>
-                            <h2 class="text-lg font-bold text-gray-800">Panel de RR. HH.</h2>
+                            <h2 class="text-lg font-bold text-gray-800 flex items-center gap-1.5">
+                                Panel de RR. HH.
+                                <PermissionTooltip
+                                    permission="attendance.index"
+                                    message="Requiere permiso: attendance.index o attendance.manage"
+                                    placement="top"
+                                    :size="12"
+                                />
+                            </h2>
                             <p class="text-xs text-gray-500">
                                 Consulta registros por colaborador y fecha, filtra incidencias y exporta reportes.
                             </p>
                         </div>
 
-                        <div class="flex flex-wrap gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <PermissionTooltip permission="attendance.manage" placement="bottom" :size="12" />
                             <n-button v-if="canManage" type="primary" @click="openManageModal">
                                 <template #icon><n-icon :component="LogInOutline" /></template>
                                 Registrar asistencia
                             </n-button>
+                            <PermissionTooltip permission="attendance.export" placement="bottom" :size="12" />
                             <n-button v-if="canExport" type="success" secondary @click="exportReport('excel')">
                                 <template #icon><n-icon :component="DownloadOutline" /></template>
                                 Exportar Excel

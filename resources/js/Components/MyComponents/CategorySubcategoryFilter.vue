@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { NButton, NIcon } from 'naive-ui';
 import { ChevronDownOutline, ChevronUpOutline } from '@vicons/ionicons5';
 import { sameId } from '@/utils/productTaxonomy';
@@ -10,6 +10,14 @@ const props = defineProps({
     subcategoryId: { type: [Number, String], default: null },
     showClear: { type: Boolean, default: true },
     columns: { type: Number, default: 1 },
+});
+
+// En móvil siempre se muestra una columna para que los filtros no se desmaqueten.
+const columnsClass = computed(() => {
+    const count = Math.max(1, Number(props.columns) || 1);
+    if (count >= 3) return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+    if (count === 2) return 'grid-cols-1 sm:grid-cols-2';
+    return 'grid-cols-1';
 });
 
 const emit = defineEmits(['update:categoryId', 'update:subcategoryId']);
@@ -80,10 +88,7 @@ const clearFilter = () => {
             </n-button>
         </div>
 
-        <div
-            class="grid gap-2"
-            :style="{ gridTemplateColumns: `repeat(${Math.max(1, columns)}, minmax(0, 1fr))` }"
-        >
+        <div class="grid gap-2" :class="columnsClass">
             <div
                 v-for="(category, categoryIndex) in categories"
                 :key="category.id"
@@ -102,19 +107,19 @@ const clearFilter = () => {
                         {{ categoryIndex + 1 }}
                     </span>
                     <span
-                        class="text-sm font-semibold"
+                        class="min-w-0 flex-1 text-sm font-semibold leading-snug"
                         :class="isExpanded(category.id) ? 'text-blue-700' : 'text-gray-700'"
                     >
                         {{ category.name }}
                     </span>
-                    <n-icon class="ml-auto text-gray-400" :size="16">
+                    <n-icon class="ml-auto flex-shrink-0 text-gray-400" :size="16">
                         <ChevronUpOutline v-if="isExpanded(category.id)" />
                         <ChevronDownOutline v-else />
                     </n-icon>
                 </button>
 
                 <div v-if="isExpanded(category.id)" class="px-3 pb-3">
-                    <div v-if="category.subcategories && category.subcategories.length" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <div v-if="category.subcategories && category.subcategories.length" class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         <button
                             v-for="(subcategory, subcategoryIndex) in category.subcategories"
                             :key="subcategory.id"
@@ -133,7 +138,7 @@ const clearFilter = () => {
                             >
                                 {{ subcategoryIndex + 1 }}
                             </span>
-                            <span class="truncate">{{ subcategory.name }}</span>
+                            <span class="min-w-0 flex-1 truncate">{{ subcategory.name }}</span>
                         </button>
                     </div>
                     <div v-else class="px-1 py-2 text-xs text-gray-400">

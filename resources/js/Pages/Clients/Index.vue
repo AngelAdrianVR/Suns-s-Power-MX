@@ -268,6 +268,7 @@ const rowProps = (row) => ({
                     <p class="text-sm text-gray-500 mt-1">Gestión de expedientes y estado de cuenta por sucursal</p>
                 </div>
                 <div class="flex items-center gap-3 flex-wrap">
+                    <PermissionTooltip permission="collection.clients_debt" placement="bottom" :size="14" />
                     <Link v-if="hasPermission('collection.clients_debt')" :href="route('clients.debt.index')">
                         <n-button secondary round size="large">
                             <template #icon><n-icon><DocumentTextOutline /></n-icon></template>

@@ -35,8 +35,14 @@ const props = defineProps({
     secureUrl: { 
         type: String,
         default: ''
+    },
+    simplified: {
+        type: Boolean,
+        default: false
     }
 });
+
+const emit = defineEmits(['open-evidences']);
 
 const { notification, dialog } = createDiscreteApi(['notification', 'dialog']);
 const { hasPermission } = usePermissions();
@@ -58,6 +64,132 @@ const sortedRecurringTasks = computed(() => {
 
 const page = usePage();
 const currentUserId = computed(() => page.props.auth?.user?.id);
+
+const isTaskAssignedToMe = (task) => {
+    if (!currentUserId.value || !task?.assignees) return false;
+    return task.assignees.some((user) => String(user.id) === String(currentUserId.value));
+};
+
+const taskEvidenceProgress = (task) => {
+    const evidences = task?.required_evidences || [];
+    const done = evidences.filter((evidence) => (evidence.media?.length || 0) > 0).length;
+    return { total: evidences.length, done, pending: evidences.length - done };
+};
+
+const formatTaskShortDate = (value) => {
+    if (!value) return null;
+    try {
+        return format(parseISO(value), 'dd MMM', { locale: es });
+    } catch {
+        return null;
+    }
+};
+
+const openSimplifiedSections = ref({});
+
+const simplifiedSections = computed(() => {
+    const tasks = props.tasks || [];
+    const pending = tasks.filter((task) => task.status !== 'Completado');
+    const myPending = pending.filter((task) => isTaskAssignedToMe(task));
+    const otherPending = pending.filter((task) => !isTaskAssignedToMe(task));
+    const completed = tasks.filter((task) => task.status === 'Completado');
+
+    const sections = [];
+    if (myPending.length) {
+        sections.push({ key: 'mine', title: 'Tus tareas pendientes', tasks: myPending, collapsible: false });
+    }
+    if (otherPending.length) {
+        sections.push({
+            key: 'others',
+            title: myPending.length ? 'Otras tareas pendientes' : 'Tareas pendientes de la orden',
+            tasks: otherPending,
+            collapsible: false,
+        });
+    }
+    if (completed.length) {
+        sections.push({
+            key: 'completed',
+            title: `Tareas completadas (${completed.length})`,
+            tasks: completed,
+            collapsible: true,
+        });
+    }
+
+    return sections;
+});
+
+const toggleSimplifiedSection = (key) => {
+    openSimplifiedSections.value = {
+        ...openSimplifiedSections.value,
+        [key]: !openSimplifiedSections.value[key],
+    };
+};
+
+const taskEvidenceIds = (task) => (task?.required_evidences || []).map((evidence) => evidence.id);
+
+const emitOpenEvidences = (task = null) => {
+    if (task) {
+        emit('open-evidences', {
+            evidenceIds: taskEvidenceIds(task),
+            taskTitle: task.title || task.name || '',
+        });
+        return;
+    }
+
+    emit('open-evidences', {
+        evidenceIds: (props.tasks || []).flatMap((task) => taskEvidenceIds(task)),
+        taskTitle: '',
+    });
+};
+
+const goToEvidencesFromModal = () => {
+    if (selectedTask.value) {
+        emitOpenEvidences(selectedTask.value);
+    }
+    showDetailModal.value = false;
+};
+
+const uploadingEvidenceId = ref(null);
+
+const triggerTaskEvidenceInput = (evidenceId) => {
+    document.getElementById(`task-evidence-file-${evidenceId}`)?.click();
+};
+
+const uploadTaskEvidence = (evidence, event) => {
+    const selectedFiles = event.target?.files;
+    if (!selectedFiles || selectedFiles.length === 0) return;
+
+    const files = Array.from(selectedFiles);
+    uploadingEvidenceId.value = evidence.id;
+
+    router.post(
+        route('service-orders.evidences.upload', evidence.id),
+        { files },
+        {
+            forceFormData: true,
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                notification.success({
+                    title: 'Evidencia subida',
+                    content: 'La evidencia quedó vinculada a la tarea y a la orden.',
+                    duration: 3000,
+                });
+                if (event.target) event.target.value = '';
+            },
+            onError: (errors) => {
+                const message = Object.values(errors || {}).flat().filter(Boolean)[0] || 'No se pudo subir la evidencia.';
+                notification.error({ title: 'Error', content: message, duration: 4000 });
+                if (event.target) event.target.value = '';
+            },
+            onFinish: () => {
+                if (uploadingEvidenceId.value === evidence.id) {
+                    uploadingEvidenceId.value = null;
+                }
+            },
+        }
+    );
+};
 
 const showCreateModal = ref(false);
 const showDetailModal = ref(false);
@@ -179,14 +311,14 @@ const submitTask = () => {
     }
 };
 
-const updateTaskStatus = (task, newStatus) => {
+const updateTaskStatus = (task, newStatus, options = {}) => {
     if (!task.assignees || task.assignees.length === 0) {
         notification.warning({ 
             title: 'Responsable Requerido', 
             content: 'No puedes cambiar el estatus de una tarea que no tiene personal asignado. Por favor, edita la tarea y asigna a un responsable primero.', 
             duration: 6000 
         });
-        return; 
+        return false; 
     }
     
     if (newStatus === 'Completado') {
@@ -197,7 +329,7 @@ const updateTaskStatus = (task, newStatus) => {
                 content: `No puedes completar la tarea. Faltan ${pendingEvidences} evidencias por subir en la Orden de Servicio vinculada.`,
                 duration: 6000
             });
-            return;
+            return false;
         }
     }
 
@@ -206,13 +338,21 @@ const updateTaskStatus = (task, newStatus) => {
         preserveScroll: true,
         preserveState: true,
         replace: true, 
-        onSuccess: () => notification.success({ title: 'Actualizado', content: 'Estatus guardado.', duration: 3000 }),
+        onSuccess: () => {
+            notification.success({ title: 'Actualizado', content: 'Estatus guardado.', duration: 3000 });
+            options.onSuccess?.();
+        },
         onError: (errors) => {
             if (errors.status) {
                 notification.error({ title: 'Error', content: errors.status, duration: 5000 });
             }
+        },
+        onFinish: () => {
+            options.onFinish?.();
         }
     });
+
+    return true;
 };
 
 const deleteTask = (taskId) => {
@@ -235,6 +375,40 @@ const confirmDeleteFromModal = () => {
             showDetailModal.value = false;
         }
     });
+};
+
+const selectedTaskPendingEvidences = computed(() => {
+    if (!selectedTask.value) return 0;
+    return (selectedTask.value.required_evidences || []).filter((evidence) => !evidence.media?.length).length;
+});
+
+const completingTask = ref(false);
+
+const completeSelectedTask = () => {
+    if (!selectedTask.value) return;
+
+    if (selectedTaskPendingEvidences.value > 0) {
+        notification.error({
+            title: 'Evidencias Pendientes',
+            content: `Faltan ${selectedTaskPendingEvidences.value} evidencia(s) por subir antes de completar la tarea.`,
+            duration: 5000,
+        });
+        return;
+    }
+
+    completingTask.value = true;
+    const started = updateTaskStatus(selectedTask.value, 'Completado', {
+        onSuccess: () => {
+            showDetailModal.value = false;
+        },
+        onFinish: () => {
+            completingTask.value = false;
+        },
+    });
+
+    if (!started) {
+        completingTask.value = false;
+    }
 };
 
 const openDetail = (task) => {
@@ -374,7 +548,137 @@ const translateUnit = (unit) => {
 
 <template>
     <div class="w-full bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden flex flex-col">
-        
+
+        <!-- Vista simplificada para Técnico Instalador e Ingeniero Responsable -->
+        <template v-if="simplified">
+            <div class="px-3 sm:px-5 py-3 sm:py-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h3 class="font-bold text-gray-800 text-lg flex items-center gap-2">
+                        <n-icon class="text-indigo-600"><CalendarOutline /></n-icon>
+                        Tareas por hacer
+                    </h3>
+                    <p class="text-xs text-gray-500 mt-0.5">
+                        Marca el avance de tus tareas y sube las evidencias requeridas.
+                    </p>
+                </div>
+                <n-button type="primary" @click="emitOpenEvidences()">
+                    <template #icon><n-icon><CameraOutline /></n-icon></template>
+                    Ver / subir evidencias
+                </n-button>
+            </div>
+
+            <div class="p-3 sm:p-4 space-y-3 sm:space-y-4">
+                <div v-if="!simplifiedSections.length" class="rounded-xl border border-dashed border-gray-200 bg-gray-50/60 p-8 text-center">
+                    <n-empty description="No hay tareas asignadas a esta orden." />
+                </div>
+
+                <div v-for="section in simplifiedSections" :key="section.key" class="space-y-2">
+                    <button
+                        v-if="section.collapsible"
+                        type="button"
+                        class="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gray-400 hover:text-gray-600"
+                        @click="toggleSimplifiedSection(section.key)"
+                    >
+                        <n-icon :size="13" :class="{ 'rotate-180': openSimplifiedSections[section.key] }" class="transition-transform">
+                            <ChevronDownOutline />
+                        </n-icon>
+                        {{ section.title }}
+                    </button>
+                    <p v-else class="text-[11px] font-bold uppercase tracking-wide text-gray-400">
+                        {{ section.title }} ({{ section.tasks.length }})
+                    </p>
+
+                    <div v-if="!section.collapsible || openSimplifiedSections[section.key]" class="space-y-2">
+                        <div
+                            v-for="task in section.tasks"
+                            :key="task.id"
+                            class="rounded-xl border border-gray-100 bg-gray-50/60 p-3 sm:p-4"
+                        >
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="min-w-0 flex-1 cursor-pointer" @click="openDetail(task)">
+                                    <p class="font-bold text-gray-800 text-sm leading-snug">{{ task.title || task.name }}</p>
+                                    <p v-if="task.description" class="mt-0.5 text-xs text-gray-500 line-clamp-2">{{ task.description }}</p>
+                                    <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                                        <n-tag v-if="task.due_date || task.end" size="tiny" :bordered="false" type="default">
+                                            <template #icon><n-icon><TimeOutline /></n-icon></template>
+                                            Límite: {{ formatTaskShortDate(task.due_date || task.end) }}
+                                        </n-tag>
+                                        <n-tag v-if="task.priority === 'Alta'" size="tiny" :bordered="false" type="error">
+                                            Prioridad alta
+                                        </n-tag>
+                                        <n-tag
+                                            v-if="task.required_evidences?.length"
+                                            size="tiny"
+                                            :bordered="false"
+                                            :type="taskEvidenceProgress(task).pending ? 'warning' : 'success'"
+                                        >
+                                            <template #icon><n-icon><CameraOutline /></n-icon></template>
+                                            Evidencias {{ taskEvidenceProgress(task).done }}/{{ taskEvidenceProgress(task).total }}
+                                        </n-tag>
+                                    </div>
+                                </div>
+
+                                <div @click.stop>
+                                    <n-popselect
+                                        v-if="canEditTaskStatus(task)"
+                                        :options="[
+                                            { label: 'Pendiente', value: 'Pendiente' },
+                                            { label: 'En Proceso', value: 'En Proceso' },
+                                            { label: 'Completado', value: 'Completado' },
+                                            { label: 'Detenido', value: 'Detenido' },
+                                        ]"
+                                        :value="task.status"
+                                        @update:value="(val) => updateTaskStatus(task, val)"
+                                        trigger="click"
+                                    >
+                                        <n-tag
+                                            size="small"
+                                            :bordered="false"
+                                            class="cursor-pointer font-semibold whitespace-nowrap hover:opacity-80"
+                                            :type="getStatusTagType(task.status)"
+                                        >
+                                            {{ task.status }}
+                                        </n-tag>
+                                    </n-popselect>
+                                    <n-tag v-else size="small" :bordered="false" :type="getStatusTagType(task.status)">
+                                        {{ task.status }}
+                                    </n-tag>
+                                </div>
+                            </div>
+
+                            <div class="mt-2 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-end gap-1.5">
+                                <n-button
+                                    v-if="task.status !== 'Completado' && canEditTaskStatus(task)"
+                                    circle
+                                    size="tiny"
+                                    type="success"
+                                    secondary
+                                    title="Marcar como completada"
+                                    @click="updateTaskStatus(task, 'Completado')"
+                                >
+                                    <template #icon><n-icon><CheckmarkCircleOutline /></n-icon></template>
+                                </n-button>
+                                <n-button size="tiny" secondary @click="openDetail(task)">
+                                    Ver detalles
+                                </n-button>
+                                <n-button
+                                    v-if="task.required_evidences?.length"
+                                    size="tiny"
+                                    type="primary"
+                                    secondary
+                                    @click="emitOpenEvidences(task)"
+                                >
+                                    <template #icon><n-icon><CameraOutline /></n-icon></template>
+                                    Subir evidencias
+                                </n-button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </template>
+
+        <template v-else>
         <!-- Toolbar Header -->
         <div class="px-6 py-4 border-b border-gray-100 flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white gap-4">
             <div>
@@ -591,6 +895,8 @@ const translateUnit = (unit) => {
             </div>
         </div>
 
+        </template>
+
         <!-- ============================================== -->
         <!-- MODAL CREACIÓN / EDICIÓN                       -->
         <!-- ============================================== -->
@@ -716,16 +1022,64 @@ const translateUnit = (unit) => {
                             </div>
                             
                             <div v-if="selectedTask.required_evidences?.length" class="space-y-2">
-                                <div v-for="ev in selectedTask.required_evidences" :key="ev.id" class="flex items-center justify-between bg-blue-50/50 p-2.5 rounded-lg border border-blue-100/50">
-                                    <div class="flex flex-col flex-1 min-w-0 pr-3">
-                                        <span class="text-xs font-bold text-blue-900 truncate" :title="ev.title">{{ ev.title }}</span>
+                                <div v-for="ev in selectedTask.required_evidences" :key="ev.id" class="bg-blue-50/50 p-2.5 rounded-lg border border-blue-100/50 space-y-2">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div class="flex flex-col flex-1 min-w-0">
+                                            <span class="text-xs font-bold text-blue-900 truncate" :title="ev.title">{{ ev.title }}</span>
+                                        </div>
+                                        <n-tag :type="ev.media?.length ? 'success' : 'warning'" size="small" round :bordered="false" class="flex-shrink-0 font-bold shadow-sm">
+                                            {{ ev.media?.length ? 'Completada' : 'Pendiente' }}
+                                        </n-tag>
                                     </div>
-                                    <n-tag :type="ev.media?.length ? 'success' : 'warning'" size="small" round :bordered="false" class="flex-shrink-0 font-bold shadow-sm">
-                                        {{ ev.media?.length ? 'Completada' : 'Pendiente' }}
-                                    </n-tag>
+
+                                    <div v-if="ev.media?.length" class="flex flex-wrap gap-2">
+                                        <template v-for="media in ev.media" :key="media.id">
+                                            <a
+                                                v-if="(media.mime_type || '').startsWith('image/')"
+                                                :href="media.original_url"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="block"
+                                            >
+                                                <img
+                                                    :src="media.original_url"
+                                                    :alt="media.file_name || ev.title"
+                                                    class="h-14 w-14 rounded-lg object-cover border border-blue-100"
+                                                />
+                                            </a>
+                                            <a
+                                                v-else
+                                                :href="media.original_url"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-blue-100 bg-white px-2 py-1 text-[10px] font-semibold text-blue-700 hover:underline"
+                                            >
+                                                {{ media.file_name || 'Ver archivo' }}
+                                            </a>
+                                        </template>
+                                    </div>
+
+                                    <input
+                                        type="file"
+                                        :id="`task-evidence-file-${ev.id}`"
+                                        class="hidden"
+                                        multiple
+                                        accept="image/*,application/pdf"
+                                        @change="(event) => uploadTaskEvidence(ev, event)"
+                                    />
+                                    <n-button
+                                        size="tiny"
+                                        type="primary"
+                                        secondary
+                                        :loading="uploadingEvidenceId === ev.id"
+                                        @click="triggerTaskEvidenceInput(ev.id)"
+                                    >
+                                        <template #icon><n-icon><CameraOutline /></n-icon></template>
+                                        {{ ev.media?.length ? 'Agregar más evidencia' : 'Subir evidencia' }}
+                                    </n-button>
                                 </div>
                                 <div class="mt-2 text-[10px] text-gray-500 italic">
-                                    * Las evidencias se suben directamente desde el perfil de la Orden de Servicio vinculada.
+                                    * También puedes subir estas evidencias desde la pestaña Evidencias y Documentos; se guardan en la misma evidencia de la orden.
                                 </div>
                             </div>
                             
@@ -862,12 +1216,40 @@ const translateUnit = (unit) => {
                 </div>
                 
                 <template #footer v-if="selectedTask">
-                    <div class="flex justify-end items-center px-4 py-3 bg-gray-50/50 border-t border-gray-100 gap-3">
-                        <n-button v-if="hasPermission('tasks.delete')" @click="confirmDeleteFromModal" type="error" secondary>
+                    <div class="flex flex-wrap justify-end items-center px-4 py-3 bg-gray-50/50 border-t border-gray-100 gap-3">
+                        <template v-if="simplified">
+                            <span
+                                v-if="selectedTask.status !== 'Completado' && canEditTaskStatus(selectedTask) && selectedTaskPendingEvidences > 0"
+                                class="text-xs font-medium text-amber-600"
+                            >
+                                Sube {{ selectedTaskPendingEvidences }} evidencia(s) pendiente(s) para completar
+                            </span>
+                            <n-button
+                                v-if="selectedTask.status !== 'Completado' && canEditTaskStatus(selectedTask)"
+                                type="success"
+                                :disabled="selectedTaskPendingEvidences > 0"
+                                :loading="completingTask"
+                                :title="selectedTaskPendingEvidences > 0 ? 'Sube las evidencias pendientes para completar la tarea' : 'Marcar tarea como completada'"
+                                @click="completeSelectedTask"
+                            >
+                                <template #icon><n-icon><CheckmarkCircleOutline/></n-icon></template>
+                                Marcar como completada
+                            </n-button>
+                            <n-button @click="goToEvidencesFromModal" type="primary" secondary>
+                                <template #icon><n-icon><CameraOutline/></n-icon></template>
+                                Ir a la pestaña de evidencias
+                            </n-button>
+                        </template>
+                        <n-button v-if="!simplified && hasPermission('tasks.delete')" @click="confirmDeleteFromModal" type="error" secondary>
                             <template #icon><n-icon><TrashOutline/></n-icon></template>
                             Eliminar
                         </n-button>
-                        <n-button @click="openEdit(selectedTask)" type="primary" secondary>
+                        <n-button
+                            v-if="!simplified && (hasPermission('pms.edit') || hasPermission('pms.schedule'))"
+                            @click="openEdit(selectedTask)"
+                            type="primary"
+                            secondary
+                        >
                             <template #icon><n-icon><CreateOutline/></n-icon></template>
                             Editar Tarea Completa
                         </n-button>

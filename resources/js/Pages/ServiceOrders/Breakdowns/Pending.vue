@@ -86,9 +86,6 @@ const handlePageChange = (page) => {
     router.get(route('service-orders.breakdowns.pending'), { page }, { preserveState: true });
 };
 
-const openClientFormat = (orderId) => {
-    window.open(route('service-orders.breakdown.client-format', orderId), '_blank', 'noopener,noreferrer');
-};
 </script>
 
 <template>
@@ -97,7 +94,7 @@ const openClientFormat = (orderId) => {
             <div class="flex flex-col gap-1">
                 <h2 class="text-2xl font-semibold leading-tight text-gray-800">Despieces pendientes por confirmar</h2>
                 <p class="text-sm text-gray-500">
-                    Despieces elaborados por técnicos instaladores que requieren aprobación del Gerente de Operaciones o Director General.
+                    Despieces que requieren aprobación y firma del Director General.
                 </p>
             </div>
         </template>
@@ -149,10 +146,14 @@ const openClientFormat = (orderId) => {
                             </div>
 
                             <div class="flex flex-wrap items-center gap-2">
-                                <n-button size="small" secondary type="info" @click="openClientFormat(row.service_order_id)">
-                                    <template #icon><n-icon><DocumentTextOutline /></n-icon></template>
-                                    Formato cliente
-                                </n-button>
+                                <Link
+                                    :href="route('service-orders.show', { serviceOrder: row.service_order_id, tab: 'items' })"
+                                >
+                                    <n-button size="small" secondary type="info">
+                                        <template #icon><n-icon><DocumentTextOutline /></n-icon></template>
+                                        Ver despiece
+                                    </n-button>
+                                </Link>
                                 <n-button v-if="can_approve" type="success" size="small" @click="openConfirmModal(row)">
                                     <template #icon><n-icon><CheckmarkCircleOutline /></n-icon></template>
                                     Revisar y aprobar
@@ -235,7 +236,7 @@ const openClientFormat = (orderId) => {
                         :key="modalKey"
                         ref="signaturePad"
                         :active="showConfirmModal"
-                        label="Firma de aprobación · Gerente de Operaciones / Director General"
+                        label="Firma de aprobación · Director General"
                         required
                     />
                 </div>

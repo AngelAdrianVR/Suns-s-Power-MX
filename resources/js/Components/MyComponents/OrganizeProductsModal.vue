@@ -303,7 +303,7 @@ const taxonomyLabel = (product) => {
                                 <div class="min-w-0 flex-1">
                                     <p class="truncate text-xs font-semibold text-gray-800" :title="product.name">{{ product.name }}</p>
                                     <p class="truncate text-[10px] font-mono text-gray-400">{{ product.sku }}</p>
-                                    <p class="truncate text-[10px] text-gray-400" :title="taxonomyLabel(product)">{{ taxonomyLabel(product) }}</p>
+                                    <p class="truncate text-[10px] font-medium text-blue-600" :title="taxonomyLabel(product)">{{ taxonomyLabel(product) }}</p>
                                 </div>
                                 <n-button
                                     size="small"

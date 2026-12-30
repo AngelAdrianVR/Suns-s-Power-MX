@@ -8,11 +8,14 @@ use App\Models\ServiceOrderBreakdown;
 use App\Models\ServiceOrderBreakdownItem;
 use App\Models\ServiceOrderBreakdownSignature;
 use App\Models\ServiceOrderMaterialLog;
+use App\Models\User;
+use App\Notifications\BreakdownApprovalNotification;
 use App\Services\SignatureSvgService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -89,7 +92,6 @@ class ServiceOrderBreakdownController extends Controller
         ]);
 
         $decodedSignature = $this->decodeSignature($validated['signature']);
-        $requiresApproval = $user->isTecnicoInstalador();
         $itemCount = count($validated['items'] ?? []);
 
         if ($itemCount === 0) {
@@ -98,7 +100,7 @@ class ServiceOrderBreakdownController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($serviceOrder, $user, $validated, $decodedSignature, $requiresApproval) {
+        $breakdown = DB::transaction(function () use ($serviceOrder, $user, $validated, $decodedSignature) {
             $breakdown = ServiceOrderBreakdown::firstOrCreate(
                 ['service_order_id' => $serviceOrder->id],
                 ['status' => ServiceOrderBreakdown::STATUS_DRAFT, 'created_by' => $user->id]
@@ -119,21 +121,41 @@ class ServiceOrderBreakdownController extends Controller
             );
 
             $breakdown->update([
-                'status' => $requiresApproval
-                    ? ServiceOrderBreakdown::STATUS_PENDING_CONFIRMATION
-                    : ServiceOrderBreakdown::STATUS_CONFIRMED,
+                'status' => ServiceOrderBreakdown::STATUS_PENDING_CONFIRMATION,
                 'created_by' => $user->id,
-                'confirmed_by' => $requiresApproval ? null : $user->id,
-                'confirmed_at' => $requiresApproval ? null : now(),
+                'confirmed_by' => null,
+                'confirmed_at' => null,
             ]);
+
+            return $breakdown;
         });
+
+        $this->notifyDirectorsForApproval($breakdown, $user);
 
         return back()->with(
             'success',
-            $requiresApproval
-                ? 'Despiece firmado y enviado a aprobación de Gerente de Operaciones o Director General.'
-                : 'Despiece elaborado, firmado y terminado correctamente.'
+            'Despiece firmado y enviado a aprobación y firma del Director General.'
         );
+    }
+
+    private function notifyDirectorsForApproval(ServiceOrderBreakdown $breakdown, ?User $excludeUser = null): void
+    {
+        $branchId = $breakdown->serviceOrder?->branch_id;
+
+        $directors = User::query()
+            ->where('is_active', true)
+            ->where(function ($query) use ($branchId) {
+                $query->where('branch_id', $branchId)->orWhereNull('branch_id');
+            })
+            ->with('roles')
+            ->get()
+            ->filter(fn (User $candidate) => $candidate->isDirectorGeneral())
+            ->reject(fn (User $candidate) => $excludeUser && $candidate->id === $excludeUser->id)
+            ->values();
+
+        if ($directors->isNotEmpty()) {
+            Notification::send($directors, new BreakdownApprovalNotification($breakdown));
+        }
     }
 
     public function confirm(Request $request, ServiceOrder $serviceOrder)
@@ -142,9 +164,9 @@ class ServiceOrderBreakdownController extends Controller
 
         $user = Auth::user();
         abort_unless(
-            $user && $user->canApproveMaterialBreakdown() && $user->canSignMaterialBreakdownModifications(),
+            $user && $user->isDirectorGeneral(),
             403,
-            'Solo Gerente de Operaciones y Director General pueden aprobar despieces de técnicos instaladores.'
+            'Solo el Director General puede aprobar y firmar despieces.'
         );
 
         $breakdown = $serviceOrder->breakdown;
@@ -270,7 +292,7 @@ class ServiceOrderBreakdownController extends Controller
         }
 
         if (! $breakdown->isConfirmed()) {
-            return back()->with('error', 'El despiece debe estar aprobado antes de firmar de conformidad con el cliente.');
+            return back()->with('error', 'El despiece debe estar aprobado y firmado por el Director General antes de firmar de conformidad con el cliente.');
         }
 
         if ($breakdown->signatures()->where('action', ServiceOrderBreakdownSignature::ACTION_CLIENT)->exists()) {
@@ -319,7 +341,7 @@ class ServiceOrderBreakdownController extends Controller
         }
 
         if (! $breakdown->isConfirmed()) {
-            return back()->with('error', 'El despiece debe estar aprobado antes de firmar el formato.');
+            return back()->with('error', 'El despiece debe estar aprobado y firmado por el Director General antes de firmar el formato.');
         }
 
         if ($breakdown->signatures()->where('action', ServiceOrderBreakdownSignature::ACTION_INTERNAL)->exists()) {
@@ -351,6 +373,13 @@ class ServiceOrderBreakdownController extends Controller
     public function clientFormat(Request $request, ServiceOrder $serviceOrder)
     {
         $this->guardClientFormatAccess($serviceOrder);
+
+        if (! $serviceOrder->breakdown?->isConfirmed()) {
+            return redirect()
+                ->route('service-orders.show', ['serviceOrder' => $serviceOrder->id, 'tab' => 'items'])
+                ->with('error', 'El formato del cliente solo puede generarse cuando el Director General ha aprobado y firmado el despiece.');
+        }
+
         $user = Auth::user();
         $data = $this->clientFormatPayload($serviceOrder, $user, false, false);
 
@@ -360,6 +389,13 @@ class ServiceOrderBreakdownController extends Controller
     public function clientFormatPdf(Request $request, ServiceOrder $serviceOrder)
     {
         $this->guardClientFormatAccess($serviceOrder);
+
+        if (! $serviceOrder->breakdown?->isConfirmed()) {
+            return redirect()
+                ->route('service-orders.show', ['serviceOrder' => $serviceOrder->id, 'tab' => 'items'])
+                ->with('error', 'El formato del cliente solo puede generarse cuando el Director General ha aprobado y firmado el despiece.');
+        }
+
         $user = Auth::user();
         $data = $this->clientFormatPayload($serviceOrder, $user, true, false);
 
@@ -369,6 +405,12 @@ class ServiceOrderBreakdownController extends Controller
     public function publicClientFormat(Request $request, ServiceOrder $serviceOrder, string $token)
     {
         $this->guardPublicClientFormatToken($serviceOrder, $token);
+        abort_unless(
+            $serviceOrder->breakdown?->isConfirmed(),
+            403,
+            'El formato del cliente solo está disponible cuando el Director General ha aprobado y firmado el despiece.'
+        );
+
         $data = $this->clientFormatPayload($serviceOrder, null, false, true);
 
         return Inertia::render('ServiceOrders/BreakdownClientFormat', $data);
@@ -377,6 +419,12 @@ class ServiceOrderBreakdownController extends Controller
     public function publicClientFormatPdf(Request $request, ServiceOrder $serviceOrder, string $token)
     {
         $this->guardPublicClientFormatToken($serviceOrder, $token);
+        abort_unless(
+            $serviceOrder->breakdown?->isConfirmed(),
+            403,
+            'El formato del cliente solo está disponible cuando el Director General ha aprobado y firmado el despiece.'
+        );
+
         $data = $this->clientFormatPayload($serviceOrder, null, true, true);
 
         return $this->downloadClientFormatPdf($serviceOrder, $data);
@@ -581,7 +629,7 @@ class ServiceOrderBreakdownController extends Controller
 
         return Inertia::render('ServiceOrders/Breakdowns/Pending', [
             'breakdowns' => $breakdowns,
-            'can_approve' => $user->canApproveMaterialBreakdown(),
+            'can_approve' => $user->isDirectorGeneral(),
         ]);
     }
 

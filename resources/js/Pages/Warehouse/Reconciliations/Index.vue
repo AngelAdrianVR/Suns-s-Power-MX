@@ -516,7 +516,7 @@ const confirmReconciliation = () => {
                                     <span class="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Cantidad usada</span>
                                     <n-input-number
                                         v-model:value="selectedUsedQuantities[String(product.id)]"
-                                        :min="0.01"
+                                        :min="0"
                                         :step="1"
                                         :precision="2"
                                         size="small"

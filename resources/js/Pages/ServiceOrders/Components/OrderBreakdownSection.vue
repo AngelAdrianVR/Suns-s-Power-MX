@@ -20,6 +20,7 @@ import {
     TrashOutline,
 } from '@vicons/ionicons5';
 import SignaturePad from '@/Components/MyComponents/SignaturePad.vue';
+import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
 import ProductThumbButton from '@/Components/MyComponents/ProductThumbButton.vue';
 import ProductCategoryBrowser from '@/Components/MyComponents/ProductCategoryBrowser.vue';
 import { buildCategoriesFromProducts } from '@/utils/productTaxonomy';
@@ -420,9 +421,7 @@ const submitBreakdown = () => {
             showSubmitModal.value = false;
             notification.success({
                 title: 'Despiece firmado',
-                content: props.requires_approval
-                    ? 'El despiece quedó firmado y pendiente de aprobación por el Gerente de Operaciones o Director General.'
-                    : 'El despiece quedó firmado y terminado correctamente.',
+                content: 'El despiece quedó firmado y pendiente de aprobación y firma del Director General.',
                 duration: 4000,
             });
         },
@@ -483,7 +482,7 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
 </script>
 
 <template>
-    <div class="mt-6 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+    <div class="mt-4 sm:mt-6 rounded-2xl border border-gray-100 bg-white p-3 sm:p-6 shadow-sm">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
                 <h3 class="flex items-center gap-2 text-lg font-bold text-gray-800">
@@ -508,9 +507,15 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                     <template #icon><n-icon><AddOutline /></n-icon></template>
                     Agregar material
                 </n-button>
+                <PermissionTooltip
+                    v-if="canEditItems"
+                    permission="service_orders.breakdowns.create"
+                    placement="bottom"
+                    :size="12"
+                />
 
                 <n-button
-                    v-if="breakdown?.id && hasBreakdownItems"
+                    v-if="breakdown?.id && isConfirmed && hasBreakdownItems"
                     type="info"
                     secondary
                     size="small"
@@ -565,13 +570,13 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                         class="mt-1 max-h-16 object-contain"
                     />
                 </template>
-                <p v-else-if="isPending" class="italic text-amber-600">Pendiente de aprobación.</p>
+                <p v-else-if="isPending" class="italic text-amber-600">Pendiente de aprobación y firma del Director General.</p>
                 <p v-else class="italic text-gray-400">Sin aprobación registrada.</p>
             </div>
         </div>
 
         <div v-if="isPending" class="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-            Este despiece está pendiente de aprobación y firma del Gerente de Operaciones o Director General.
+            Este despiece está pendiente de aprobación y firma del Director General.
         </div>
         <div v-if="isConfirmed" class="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
             Despiece aprobado y terminado correctamente.
@@ -609,7 +614,7 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
 
         <!-- Tabla del despiece -->
         <div class="mt-4 overflow-x-auto rounded-xl border border-gray-200">
-            <table class="min-w-full divide-y divide-gray-200">
+            <table class="min-w-[600px] w-full divide-y divide-gray-200">
                 <thead class="bg-gray-50">
                     <tr>
                         <th class="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-gray-500">Concepto</th>
@@ -638,7 +643,7 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                             <n-input-number
                                 v-if="canEditItems"
                                 v-model:value="item.quantity"
-                                :min="0.01"
+                                :min="0"
                                 :step="1"
                                 :precision="2"
                                 size="small"
@@ -690,6 +695,12 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
             >
                 Corregir lista
             </n-button>
+            <PermissionTooltip
+                v-if="canCorrectItems && !isCorrecting"
+                permission="service_orders.breakdowns.correct"
+                placement="top"
+                :size="12"
+            />
 
             <template v-if="isCorrecting">
                 <n-button secondary size="small" @click="cancelCorrection">
@@ -711,6 +722,12 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                 >
                     {{ canDraftEdit ? 'Guardar borrador' : 'Guardar cambios' }}
                 </n-button>
+                <PermissionTooltip
+                    v-if="canDraftEdit || (canManageItems && !isCorrecting)"
+                    permission="service_orders.breakdowns.create"
+                    placement="top"
+                    :size="12"
+                />
                 <n-button
                     v-if="canDraftEdit"
                     type="primary"
@@ -721,6 +738,12 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                     <template #icon><n-icon><CheckmarkCircleOutline /></n-icon></template>
                     Firmar y finalizar despiece
                 </n-button>
+                <PermissionTooltip
+                    v-if="canDraftEdit"
+                    permission="service_orders.breakdowns.sign"
+                    placement="top"
+                    :size="12"
+                />
                 <n-button
                     v-if="canConfirmNow"
                     type="success"
@@ -730,6 +753,12 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                     <template #icon><n-icon><CheckmarkCircleOutline /></n-icon></template>
                     Aprobar y firmar
                 </n-button>
+                <PermissionTooltip
+                    v-if="canConfirmNow"
+                    permission="service_orders.breakdowns.approve"
+                    placement="top"
+                    :size="12"
+                />
             </template>
         </div>
 
@@ -812,7 +841,7 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                                 </div>
                                 <n-input-number
                                     v-model:value="selectedConfigs[String(product.id)].quantity"
-                                    :min="0.01"
+                                    :min="0"
                                     :step="1"
                                     :precision="2"
                                     size="small"
@@ -912,12 +941,7 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                 <div class="space-y-3 text-sm text-gray-600">
                     <p>
                         Se registrarán <strong>{{ items.length }}</strong> concepto(s) en el despiece.
-                        <template v-if="requires_approval">
-                            Tu firma dejará el despiece pendiente de aprobación por el Gerente de Operaciones o Director General.
-                        </template>
-                        <template v-else>
-                            Tu firma dejará el despiece terminado y registrado a tu nombre.
-                        </template>
+                        Tu firma dejará el despiece pendiente de aprobación y firma del Director General.
                     </p>
                     <div class="flex flex-wrap gap-2">
                         <n-tag v-for="total in totalsByUnit" :key="total.unit" size="small" :bordered="false" type="info">
@@ -977,7 +1001,7 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                         :key="confirmModalKey"
                         ref="confirmSignaturePad"
                         :active="showConfirmModal"
-                        label="Firma de aprobación · Gerente de Operaciones / Director General"
+                        label="Firma de aprobación · Director General"
                         required
                     />
                 </div>

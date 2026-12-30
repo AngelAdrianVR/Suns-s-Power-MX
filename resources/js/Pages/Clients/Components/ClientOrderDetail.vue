@@ -540,6 +540,9 @@ const paymentColumns = [
         render: (row) => h('div', { class: 'flex items-center gap-1.5' }, [
             h('span', { class: 'text-xs' }, formatDate(row.payment_date)),
             canEditPayments.value && !row.is_pending_reception
+                ? h(PermissionTooltip, { permission: 'payments.edit', placement: 'top', size: 11 })
+                : null,
+            canEditPayments.value && !row.is_pending_reception
                 ? h(NTooltip, null, {
                     trigger: () => h(NButton, {
                         text: true, size: 'tiny', type: 'primary',
@@ -1014,6 +1017,7 @@ const saveProjection = async () => {
                                 <n-tag v-else :type="statusColorMap[selectedOrder.status] || 'default'" size="small" round :bordered="false">
                                     {{ selectedOrder.status }}
                                 </n-tag>
+                                <PermissionTooltip permission="service_orders.change_status" placement="top" :size="11" />
                             </div>
                         </div>
                         <div>
@@ -1315,7 +1319,10 @@ const saveProjection = async () => {
 
                                                 <!-- Toggle de interés moratorio (cuotas sin pago) -->
                                                 <div v-if="!inst.payment && inst.status !== 'paid' && inst.status !== 'on_time'" class="flex flex-col">
-                                                    <div class="text-[11px] text-gray-500 mb-1">Cargar interés moratorio</div>
+                                                    <div class="text-[11px] text-gray-500 mb-1 flex items-center gap-1">
+                                                        Cargar interés moratorio
+                                                        <PermissionTooltip permission="payments.edit" placement="top" :size="10" />
+                                                    </div>
                                                     <n-switch
                                                         v-if="hasPermission('payments.edit')"
                                                         :value="inst.apply_interest !== false"
