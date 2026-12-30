@@ -1,7 +1,9 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
-import { NButton, NIcon } from 'naive-ui';
-import { CashOutline, EyeOutline } from '@vicons/ionicons5';
+import axios from 'axios';
+import { NButton, NIcon, createDiscreteApi } from 'naive-ui';
+import { CashOutline, EyeOutline, CloseOutline } from '@vicons/ionicons5';
+import { usePermissions } from '@/Composables/usePermissions';
 import PaymentReceptionConfirmModal from '@/Components/MyComponents/PaymentReceptionConfirmModal.vue';
 
 const props = defineProps({
@@ -9,6 +11,9 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['changed']);
+
+const { hasPermission } = usePermissions();
+const { notification, dialog } = createDiscreteApi(['notification', 'dialog']);
 
 const formatCurrency = (value) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(value || 0));
 
@@ -61,6 +66,39 @@ const onUpdated = (updated) => {
     selectedReception.value = updated;
     emit('changed', updated);
 };
+
+const onCancelled = (receptionId) => {
+    items.value = items.value.filter((item) => item.id !== receptionId);
+    selectedReception.value = null;
+    emit('changed');
+};
+
+const cancelReception = (item) => {
+    dialog.warning({
+        title: 'Cancelar abono',
+        content: `¿Cancelar el abono de ${formatCurrency(item.amount)} del cliente ${item.client?.name || 'Cliente'}? Se eliminará la recepción pendiente y sus firmas.`,
+        positiveText: 'Sí, cancelar',
+        negativeText: 'No',
+        onPositiveClick: async () => {
+            try {
+                const { data } = await axios.delete(route('payment-receptions.cancel', item.id));
+                items.value = items.value.filter((row) => row.id !== item.id);
+                notification.success({
+                    title: 'Abono cancelado',
+                    content: data?.message || 'El abono pendiente fue cancelado.',
+                    duration: 4000,
+                });
+                emit('changed');
+            } catch (error) {
+                notification.error({
+                    title: 'Error',
+                    content: error?.response?.data?.message || 'No se pudo cancelar el abono.',
+                    duration: 4500,
+                });
+            }
+        },
+    });
+};
 </script>
 
 <template>
@@ -100,8 +138,28 @@ const onUpdated = (updated) => {
                     </div>
                     <div class="min-w-0">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <span class="text-sm font-semibold text-gray-800 truncate">{{ item.client?.name || 'Cliente' }}</span>
-                            <span class="text-[11px] text-gray-500">{{ item.service_order?.identifier }}</span>
+                            <a
+                                v-if="hasPermission('clients.index') && item.client?.id"
+                                :href="route('clients.show', item.client.id)"
+                                target="_blank"
+                                rel="noopener"
+                                class="text-sm font-semibold text-gray-800 truncate hover:text-blue-600 hover:underline"
+                                title="Ver detalle del cliente"
+                            >
+                                {{ item.client?.name || 'Cliente' }}
+                            </a>
+                            <span v-else class="text-sm font-semibold text-gray-800 truncate">{{ item.client?.name || 'Cliente' }}</span>
+                            <a
+                                v-if="hasPermission('service_orders.index') && item.service_order?.id"
+                                :href="route('service-orders.show', item.service_order.id)"
+                                target="_blank"
+                                rel="noopener"
+                                class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 hover:underline"
+                                title="Ver detalle de la orden de servicio"
+                            >
+                                {{ item.service_order?.identifier || `OS #${item.service_order?.id}` }}
+                            </a>
+                            <span v-else class="text-[11px] text-gray-500">{{ item.service_order?.identifier }}</span>
                             <span
                                 class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
                                 :class="badgeClass(item.status)"
@@ -129,6 +187,20 @@ const onUpdated = (updated) => {
                             {{ item.status === 'confirmado' ? 'Efectivo confirmado' : 'Por confirmar' }}
                         </div>
                     </div>
+                
+                    <NButton
+                        v-if="item.can?.cancel"
+                        circle
+                        size="small"
+                        type="error"
+                        ghost
+                        title="Cancelar abono pendiente por confirmar"
+                        @click="cancelReception(item)"
+                    >
+                        <template #icon>
+                            <n-icon><CloseOutline /></n-icon>
+                        </template>
+                    </NButton>
                     <NButton
                         size="small"
                         :type="item.status === 'confirmado' ? 'default' : 'primary'"
@@ -151,6 +223,7 @@ const onUpdated = (updated) => {
             v-model:show="showConfirmModal"
             :reception="selectedReception"
             @updated="onUpdated"
+            @cancelled="onCancelled"
         />
     </div>
 </template>

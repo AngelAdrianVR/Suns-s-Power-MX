@@ -52,7 +52,8 @@ const { hasPermission } = usePermissions();
 const { dialog, notification } = createDiscreteApi(['dialog', 'notification']);
 
 const simplifiedView = computed(() => props.is_technician || props.is_engineer);
-const showItemsTab = computed(() => !props.is_technician);
+// Los técnicos instaladores también pueden ver y elaborar listados de material.
+const showItemsTab = computed(() => true);
 const showMonitoringTab = computed(() => !simplifiedView.value);
 
 // --- CONDICIONAMIENTO PREVIO (debe ir antes de activeTab) ---

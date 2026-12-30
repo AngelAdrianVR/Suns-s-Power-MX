@@ -234,7 +234,7 @@ const createColumns = () => [
                 type = 'error';
                 showIcon = true;
             } 
-            else if (row.stock <= row.min_stock) {
+            else if (row.min_stock > 0 && row.stock <= row.min_stock) {
                 type = 'warning';
                 showIcon = true;
             }
@@ -617,11 +617,11 @@ const rowProps = (row) => {
                                     class="flex items-center gap-1 px-2 py-1 rounded text-xs font-bold"
                                     :class="{
                                         'bg-red-50 text-red-600': product.stock <= 0,
-                                        'bg-amber-50 text-amber-600': product.stock > 0 && product.stock <= product.min_stock,
-                                        'bg-green-50 text-green-600': product.stock > product.min_stock
+                                        'bg-amber-50 text-amber-600': product.stock > 0 && product.min_stock > 0 && product.stock <= product.min_stock,
+                                        'bg-green-50 text-green-600': product.stock > 0 && !(product.min_stock > 0 && product.stock <= product.min_stock)
                                     }"
                                 >
-                                    <n-icon v-if="product.stock <= product.min_stock" :component="AlertCircleOutline"/>
+                                    <n-icon v-if="product.stock <= 0 || (product.min_stock > 0 && product.stock <= product.min_stock)" :component="AlertCircleOutline"/>
                                     <n-icon v-else :component="CubeOutline"/>
                                     <span>{{ product.stock }} uni.</span>
                                 </div>

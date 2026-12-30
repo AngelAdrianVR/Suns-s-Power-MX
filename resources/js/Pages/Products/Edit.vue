@@ -12,6 +12,7 @@ import {
     AddOutline, TrashOutline, ListOutline, AttachOutline, CloudDownloadOutline, DocumentTextOutline
 } from '@vicons/ionicons5';
 import SubcategoryManagerModal from '@/Components/MyComponents/SubcategoryManagerModal.vue';
+import TaxonomyDeleteModal from '@/Components/MyComponents/TaxonomyDeleteModal.vue';
 
 const props = defineProps({
     product: Object,
@@ -27,6 +28,8 @@ const formRef = ref(null);
 const showCategoryModal = ref(false);
 const showSubcategoryModal = ref(false);
 const subcategoryManagerCategoryId = ref(null);
+const showDeleteCategoryModal = ref(false);
+const deleteCategoryTarget = ref(null);
 const categoryForm = useForm({
     name: ''
 });
@@ -52,21 +55,15 @@ const createCategory = () => {
     });
 };
 
-const deleteCategory = (id) => {
-    router.delete(route('categories.destroy', id), {
-        preserveScroll: true,
-        preserveState: true,
-        onSuccess: () => {
-            notification.success({ title: 'Éxito', content: 'Categoría eliminada', duration: 2000 });
-            if (form.category_id === id) {
-                form.category_id = null;
-            }
-        },
-        onError: (errors) => {
-            const msg = errors?.error || 'No se pudo eliminar la categoría.';
-            notification.error({ title: 'Error', content: msg, duration: 4000 });
-        }
-    });
+const openDeleteCategory = (category) => {
+    deleteCategoryTarget.value = category;
+    showDeleteCategoryModal.value = true;
+};
+
+const handleCategoryDeleted = (id) => {
+    if (String(form.category_id) === String(id)) {
+        form.category_id = null;
+    }
 };
 
 // --- GESTIÓN DE PRODUCTO ---
@@ -481,9 +478,9 @@ const submit = () => {
                                         >
                                             <n-input-number 
                                                 v-model:value="form.min_stock_alert" 
-                                                :min="1"
+                                                :min="0"
                                                 :precision="0"
-                                                placeholder="Ej. 5"
+                                                placeholder="Ej. 5 · 0 = sin alertas"
                                             >
                                                 <template #prefix>
                                                     <n-icon :component="AlertCircleOutline" />
@@ -606,18 +603,9 @@ const submit = () => {
                                             <template #icon><n-icon><AddOutline /></n-icon></template>
                                             Subcategorías
                                         </n-button>
-                                        <n-popconfirm
-                                            @positive-click="deleteCategory(cat.id)"
-                                            positive-text="Sí, eliminar"
-                                            negative-text="Cancelar"
-                                        >
-                                            <template #trigger>
-                                                <n-button size="tiny" type="error" ghost circle>
-                                                    <template #icon><n-icon><TrashOutline /></n-icon></template>
-                                                </n-button>
-                                            </template>
-                                            ¿Estás seguro de eliminar "{{ cat.name }}"?
-                                        </n-popconfirm>
+                                        <n-button size="tiny" type="error" ghost circle @click="openDeleteCategory(cat)">
+                                            <template #icon><n-icon><TrashOutline /></n-icon></template>
+                                        </n-button>
                                     </div>
                                 </template>
                                 <n-thing :title="cat.name">
@@ -646,6 +634,13 @@ const submit = () => {
                 </template>
             </n-card>
         </n-modal>
+
+        <TaxonomyDeleteModal
+            v-model:show="showDeleteCategoryModal"
+            kind="category"
+            :target="deleteCategoryTarget"
+            @deleted="handleCategoryDeleted"
+        />
 
     </AppLayout>
 </template>

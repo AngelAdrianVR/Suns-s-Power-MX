@@ -392,7 +392,7 @@ class PaymentReceptionController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Recepción registrada. El pago pasa a Gerencia para su confirmación (basta la firma de un gerente).',
+            'message' => 'Abono registrado como "Pendiente por confirmar". No se verá reflejado en el saldo del cliente hasta que se confirme en el flujo de pagos (Gerencia / Dirección General).',
             'payment_reception' => $reception->fresh()->presentFor($user),
         ], 201);
     }
@@ -411,6 +411,67 @@ class PaymentReceptionController extends Controller
     }
 
     /**
+     * Cancela un abono pendiente por confirmar. Solo puede hacerlo el usuario
+     * que lo registró y únicamente si nadie más lo ha confirmado todavía.
+     */
+    public function cancel(Request $request, PaymentReception $paymentReception)
+    {
+        $user = $request->user();
+        abort_unless($user, 403);
+        $this->ensureAccess($paymentReception);
+
+        if ((int) $paymentReception->received_by !== (int) $user->id) {
+            return $this->cancelError($request, 'Solo el usuario que registró el abono puede cancelarlo.', 403);
+        }
+
+        $paymentReception->loadMissing('signatures');
+
+        if ($paymentReception->payment_id || ! $paymentReception->isPendingManagement() || $paymentReception->hasSignaturesFromOthers()) {
+            return $this->cancelError($request, 'El abono ya fue confirmado por otro usuario y no puede cancelarse.', 422);
+        }
+
+        DB::transaction(function () use ($paymentReception) {
+            foreach ($paymentReception->signatures as $signature) {
+                if ($signature->signature_path) {
+                    Storage::disk('public')->delete($signature->signature_path);
+                }
+            }
+
+            if ($paymentReception->photo_path) {
+                Storage::disk('public')->delete($paymentReception->photo_path);
+            }
+
+            $paymentReception->delete();
+        });
+
+        $message = 'Abono cancelado correctamente junto con sus firmas y foto.';
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => $message,
+            ]);
+        }
+
+        return back()->with('success', $message);
+    }
+
+    private function cancelError(Request $request, string $message, int $status)
+    {
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => false,
+                'message' => $message,
+                'error' => $message,
+            ], $status);
+        }
+
+        return back()
+            ->with('error', $message)
+            ->withErrors(['cancel' => $message]);
+    }
+
+    /**
      * Elimina una recepción pendiente (sin pago registrado) y revierte sus firmas y foto.
      * Cuando Gerencia ya confirmó y existe un Payment, debe eliminarse desde el historial de pagos.
      */
@@ -419,7 +480,11 @@ class PaymentReceptionController extends Controller
         $user = $request->user();
 
         abort_unless(
-            $user && ($user->hasPermissionTo('payments.delete') || $user->hasPermissionTo('payments.edit')),
+            $user && (
+                $user->checkPermissionTo('payments.delete')
+                || $user->checkPermissionTo('payments.edit')
+                || $user->checkPermissionTo('collection.create')
+            ),
             403,
             'No tienes permiso para eliminar pagos.'
         );
@@ -430,6 +495,18 @@ class PaymentReceptionController extends Controller
             return redirect()->back()->with(
                 'error',
                 'El pago ya fue confirmado por Gerencia. Elimínalo desde el historial de pagos.'
+            );
+        }
+
+        $paymentReception->loadMissing('signatures');
+        if (
+            $paymentReception->isPendingManagement()
+            && ! $paymentReception->hasSignaturesFromOthers()
+            && (int) $paymentReception->received_by !== (int) $user->id
+        ) {
+            return redirect()->back()->with(
+                'error',
+                'Solo el usuario que registró el abono puede cancelarlo mientras nadie más lo haya confirmado.'
             );
         }
 

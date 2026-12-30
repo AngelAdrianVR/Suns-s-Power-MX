@@ -243,6 +243,11 @@ class RoleSeeder extends Seeder
                 'description' => 'Ver totales y proyecciones generales de dinero de todos los clientes',
                 'module' => 'Cobranza'
             ],
+            [
+                'name' => 'collection.view_pending_payments',
+                'description' => 'Ver pagos por confirmar',
+                'module' => 'Cobranza'
+            ],
 
             // --- Módulo: Recursos Humanos ---
             [

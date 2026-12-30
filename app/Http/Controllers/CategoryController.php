@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
+use App\Models\Product;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CategoryController extends Controller
 {
@@ -45,16 +47,58 @@ class CategoryController extends Controller
         //
     }
 
+    /**
+     * Productos que quedarían sin categoría al eliminar la categoría (incluye los
+     * de sus subcategorías), para mostrarlos en el modal de confirmación.
+     */
+    public function products(Category $category)
+    {
+        $subcategories = $category->subcategories()->orderBy('name')->get(['id', 'name']);
+        $subcategoryIds = $subcategories->pluck('id');
+
+        $products = Product::query()
+            ->where(function ($query) use ($category, $subcategoryIds) {
+                $query->where('category_id', $category->id)
+                    ->orWhereIn('subcategory_id', $subcategoryIds);
+            })
+            ->with('subcategory:id,name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'sku', 'subcategory_id'])
+            ->map(fn (Product $product) => [
+                'id' => $product->id,
+                'name' => $product->name,
+                'sku' => $product->sku,
+                'subcategory' => $product->subcategory?->name,
+            ])
+            ->values();
+
+        return response()->json([
+            'products' => $products,
+            'subcategories' => $subcategories->map(fn ($subcategory) => [
+                'id' => $subcategory->id,
+                'name' => $subcategory->name,
+            ])->values(),
+        ]);
+    }
+
     public function destroy(Category $category)
     {
-        // Validar integridad referencial
-        if ($category->products()->withTrashed()->exists()) {
-            return back()
-                ->with('error', 'No se puede eliminar la categoría porque tiene productos asociados.')
-                ->withErrors(['category' => 'No se puede eliminar la categoría porque tiene productos asociados.']);
-        }
+        DB::transaction(function () use ($category) {
+            $subcategoryIds = $category->subcategories()->pluck('id');
 
-        $category->delete();
+            Product::withTrashed()
+                ->where(function ($query) use ($category, $subcategoryIds) {
+                    $query->where('category_id', $category->id)
+                        ->orWhereIn('subcategory_id', $subcategoryIds);
+                })
+                ->update([
+                    'category_id' => null,
+                    'subcategory_id' => null,
+                ]);
+
+            $category->subcategories()->delete();
+            $category->delete();
+        });
 
         return back()->with('success', 'Categoría eliminada.');
     }

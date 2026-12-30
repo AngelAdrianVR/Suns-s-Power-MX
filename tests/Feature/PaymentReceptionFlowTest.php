@@ -162,6 +162,10 @@ class PaymentReceptionFlowTest extends TestCase
 
         $response->assertCreated()
             ->assertJsonPath('payment_reception.status', PaymentReception::STATUS_RECEIVED)
+            ->assertJsonPath('payment_reception.service_order_id', $order->id)
+            ->assertJsonPath('payment_reception.confirmation_status', 'pending')
+            ->assertJsonPath('payment_reception.confirmation_status_label', 'Pendiente por confirmar')
+            ->assertJsonPath('payment_reception.can.cancel', true)
             ->assertJsonPath('payment_reception.received_by.position', 'Técnico instalador')
             ->assertJsonPath('payment_reception.next_step', 'Confirmación de Gerencia (Gerente Comercial o Gerente de Operaciones)');
 
@@ -763,7 +767,10 @@ class PaymentReceptionFlowTest extends TestCase
                 ->component('Clients/Show')
                 ->has('client.payments', 0)
                 ->has('client.pending_payment_receptions', 1)
+                ->where('client.pending_payment_receptions.0.service_order_id', $order->id)
                 ->where('client.pending_payment_receptions.0.status', PaymentReception::STATUS_RECEIVED)
+                ->where('client.pending_payment_receptions.0.confirmation_status_label', 'Pendiente por confirmar')
+                ->where('client.pending_payment_receptions.0.can.cancel', false)
                 ->where('client.pending_payment_receptions.0.status_label', 'Pendiente de Gerencia')
                 ->where('client.pending_payment_receptions.0.notes', 'Pago parcial')
                 ->where('stats.total_paid', fn ($value) => (float) $value === 0.0)
@@ -841,6 +848,79 @@ class PaymentReceptionFlowTest extends TestCase
         foreach ($signaturePaths as $path) {
             Storage::disk('public')->assertMissing($path);
         }
+    }
+
+    public function test_only_creator_can_cancel_unconfirmed_reception(): void
+    {
+        Storage::fake('public');
+        [$branch, $receiver, $commercial, , , , $order] = $this->makeScenario();
+
+        $this->registerReception($receiver, $order)->assertCreated();
+        $reception = PaymentReception::firstOrFail();
+        $photoPath = $reception->photo_path;
+        $signature = $reception->signatures()->firstOrFail();
+
+        $permission = Permission::firstOrCreate(
+            ['name' => 'payments.delete', 'guard_name' => 'web'],
+            ['description' => 'Eliminar abonos', 'module' => 'Pagos']
+        );
+        $commercial->givePermissionTo($permission);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->actingAs($commercial)
+            ->deleteJson(route('payment-receptions.cancel', $reception))
+            ->assertForbidden();
+        $this->assertDatabaseHas('payment_receptions', ['id' => $reception->id]);
+
+        $this->actingAs($receiver)
+            ->deleteJson(route('payment-receptions.cancel', $reception))
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertDatabaseCount('payment_receptions', 0);
+        $this->assertDatabaseCount('payments', 0);
+        Storage::disk('public')->assertMissing($photoPath);
+        Storage::disk('public')->assertMissing($signature->signature_path);
+    }
+
+    public function test_creator_cannot_cancel_reception_after_another_user_confirms(): void
+    {
+        Storage::fake('public');
+        [, $receiver, $commercial, , , , $order] = $this->makeScenario();
+
+        $this->registerReception($receiver, $order)->assertCreated();
+        $reception = PaymentReception::firstOrFail();
+        $this->managementSign($commercial, $reception, true)->assertOk();
+
+        $this->actingAs($receiver)
+            ->deleteJson(route('payment-receptions.cancel', $reception))
+            ->assertStatus(422);
+
+        $this->assertDatabaseCount('payment_receptions', 1);
+        $this->assertDatabaseCount('payments', 1);
+    }
+
+    public function test_pending_reception_can_be_deleted_with_collection_create_permission(): void
+    {
+        Storage::fake('public');
+        [, $receiver, , , , , $order] = $this->makeScenario();
+
+        $this->registerReception($receiver, $order)->assertCreated();
+        $reception = PaymentReception::firstOrFail();
+
+        $permission = Permission::firstOrCreate(
+            ['name' => 'collection.create', 'guard_name' => 'web'],
+            ['description' => 'Registrar abonos', 'module' => 'Cobranza']
+        );
+        $receiver->givePermissionTo($permission);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->actingAs($receiver)
+            ->delete(route('payment-receptions.destroy', $reception))
+            ->assertRedirect();
+
+        $this->assertDatabaseCount('payment_receptions', 0);
+        $this->assertDatabaseCount('payments', 0);
     }
 
     public function test_deleting_pending_reception_reverts_signatures_and_photo(): void

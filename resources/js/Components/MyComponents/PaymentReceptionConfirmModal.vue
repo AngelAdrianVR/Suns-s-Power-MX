@@ -6,9 +6,10 @@ import {
 } from 'naive-ui';
 import {
     CloseOutline, CheckmarkCircleOutline, AlertCircleOutline, CashOutline,
-    ShieldCheckmarkOutline, CreateOutline
+    ShieldCheckmarkOutline, CreateOutline, EyeOutline
 } from '@vicons/ionicons5';
 import axios from 'axios';
+import { usePermissions } from '@/Composables/usePermissions';
 import SignaturePad from '@/Components/MyComponents/SignaturePad.vue';
 
 const props = defineProps({
@@ -20,9 +21,10 @@ const props = defineProps({
     serviceOrder: { type: Object, default: null },
 });
 
-const emit = defineEmits(['update:show', 'updated']);
+const emit = defineEmits(['update:show', 'updated', 'cancelled']);
 
-const { notification } = createDiscreteApi(['notification']);
+const { notification, dialog } = createDiscreteApi(['notification', 'dialog']);
+const { hasPermission } = usePermissions();
 
 const formatCurrency = (value) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(value || 0));
 
@@ -52,6 +54,15 @@ const status = computed(() => current.value?.status || null);
 const isLegacyPayment = computed(() => current.value?.has_confirmation_info === false);
 const modalTitle = computed(() => (isLegacyPayment.value ? 'Confirmación de pago' : 'Confirmación de pago en efectivo'));
 const isPendingManagement = computed(() => ['recibido', 'en_gerencia'].includes(status.value));
+
+const canViewClientDetails = computed(() =>
+    hasPermission('clients.index') && Boolean(current.value?.client?.id)
+);
+const canViewServiceOrderDetails = computed(() =>
+    hasPermission('service_orders.index') && Boolean(current.value?.service_order?.id)
+);
+
+const cancelling = ref(false);
 
 const availableManagementRoles = computed(() => {
     if (!isPendingManagement.value) return [];
@@ -306,6 +317,38 @@ const submitAction = async () => {
         submitting.value = false;
     }
 };
+
+const cancelReception = () => {
+    if (!current.value?.can?.cancel || !current.value?.id || cancelling.value) return;
+
+    dialog.warning({
+        title: 'Cancelar abono',
+        content: `¿Cancelar el abono de ${formatCurrency(current.value.amount)} de ${current.value.client?.name || 'Cliente'}? Se eliminará la recepción pendiente y sus firmas.`,
+        positiveText: 'Sí, cancelar',
+        negativeText: 'No',
+        onPositiveClick: async () => {
+            cancelling.value = true;
+            try {
+                const { data } = await axios.delete(route('payment-receptions.cancel', current.value.id));
+                notification.success({
+                    title: 'Abono cancelado',
+                    content: data?.message || 'El abono pendiente fue cancelado.',
+                    duration: 4000,
+                });
+                emit('cancelled', current.value.id);
+                close();
+            } catch (error) {
+                notification.error({
+                    title: 'Error',
+                    content: error?.response?.data?.message || 'No se pudo cancelar el abono.',
+                    duration: 4500,
+                });
+            } finally {
+                cancelling.value = false;
+            }
+        },
+    });
+};
 </script>
 
 <template>
@@ -345,7 +388,19 @@ const submitAction = async () => {
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <div class="col-span-2">
                             <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-0.5">Cliente</div>
-                            <div class="text-sm font-bold text-gray-900 leading-tight">{{ current.client?.name || 'Cliente' }}</div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <div class="text-sm font-bold text-gray-900 leading-tight">{{ current.client?.name || 'Cliente' }}</div>
+                                <a
+                                    v-if="canViewClientDetails"
+                                    :href="route('clients.show', current.client.id)"
+                                    target="_blank"
+                                    rel="noopener"
+                                    class="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-600 hover:bg-blue-100"
+                                >
+                                    <NIcon size="12"><EyeOutline /></NIcon>
+                                    Ver cliente
+                                </a>
+                            </div>
                             <div class="text-[11px] text-gray-500 flex flex-wrap gap-x-2">
                                 <span v-if="current.client?.tax_id">RFC: {{ current.client.tax_id }}</span>
                                 <span v-if="current.client?.phone">{{ current.client.phone }}</span>
@@ -353,7 +408,19 @@ const submitAction = async () => {
                         </div>
                         <div>
                             <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-0.5">Orden</div>
-                            <div class="text-sm font-semibold text-gray-800">{{ current.service_order?.identifier || '—' }}</div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <div class="text-sm font-semibold text-gray-800">{{ current.service_order?.identifier || '—' }}</div>
+                                <a
+                                    v-if="canViewServiceOrderDetails"
+                                    :href="route('service-orders.show', current.service_order.id)"
+                                    target="_blank"
+                                    rel="noopener"
+                                    class="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-600 hover:bg-indigo-100"
+                                >
+                                    <NIcon size="12"><EyeOutline /></NIcon>
+                                    Ver orden
+                                </a>
+                            </div>
                             <div v-if="current.payment_installment?.label" class="text-[10px] text-gray-500">
                                 {{ current.payment_installment.label }}
                             </div>
@@ -638,7 +705,18 @@ const submitAction = async () => {
             </div>
 
             <template #footer>
-                <div class="flex justify-end">
+                <div class="flex w-full items-center justify-between gap-2">
+                    <NButton
+                        v-if="current?.can?.cancel"
+                        type="error"
+                        secondary
+                        :loading="cancelling"
+                        @click="cancelReception"
+                    >
+                        <template #icon><NIcon><CloseOutline /></NIcon></template>
+                        Cancelar abono
+                    </NButton>
+                    <span v-else></span>
                     <NButton @click="close">Cerrar</NButton>
                 </div>
             </template>

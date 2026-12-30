@@ -45,10 +45,11 @@ class DashboardController extends Controller
                 ];
             });
 
-        // 2. Productos con Stock Bajo
+        // 2. Productos con Stock Bajo (un mínimo de 0 desactiva las alertas)
         $lowStockProducts = DB::table('branch_product')
             ->join('products', 'branch_product.product_id', '=', 'products.id')
             ->where('branch_product.branch_id', $branchId)
+            ->where('branch_product.min_stock_alert', '>', 0)
             ->whereRaw('branch_product.current_stock <= branch_product.min_stock_alert')
             ->select(
                 'products.id',
@@ -90,11 +91,13 @@ class DashboardController extends Controller
 
         // 4. Clientes con Saldos (OPTIMIZADO EN SQL)
         $clientsWithBalance = Client::where('branch_id', $branchId)
+            ->select(['clients.id', 'clients.name', 'clients.branch_id'])
             ->withSum(['serviceOrders as total_debt' => function($query) {
                 $query->whereNotIn('status', ['Cotización', 'Cancelado']);
             }], 'total_amount')
             ->withSum('payments as total_paid', 'amount')
             ->withSum('payments as total_interest', 'interest_amount')
+            ->groupBy('clients.id', 'clients.name', 'clients.branch_id')
             ->havingRaw('(IFNULL(total_debt, 0) - (IFNULL(total_paid, 0) - IFNULL(total_interest, 0))) > 0')
             ->get()
             ->map(function ($client) {
@@ -194,6 +197,7 @@ class DashboardController extends Controller
             
             'total_low_stock' => DB::table('branch_product')
                 ->where('branch_id', $branchId)
+                ->where('min_stock_alert', '>', 0)
                 ->whereRaw('current_stock <= min_stock_alert')
                 ->count(),
 
@@ -285,16 +289,21 @@ class DashboardController extends Controller
         }
 
         // 8. Pagos en efectivo pendientes por confirmar (solo pendientes en el Dashboard)
-        $receptionRelations = ['client.contacts', 'serviceOrder', 'receivedBy', 'signatures.user'];
-        $paymentReceptions = PaymentReception::query()
-            ->where('branch_id', $branchId)
-            ->where('status', '!=', PaymentReception::STATUS_CONFIRMED)
-            ->with($receptionRelations)
-            ->orderByDesc('created_at')
-            ->limit(20)
-            ->get()
-            ->map(fn (PaymentReception $reception) => $reception->presentFor($request->user()))
-            ->values();
+        // El widget se controla con el permiso "Ver pagos por confirmar" (Cobranza).
+        $paymentReceptions = collect();
+
+        if (Auth::user()->can('collection.view_pending_payments')) {
+            $receptionRelations = ['client.contacts', 'serviceOrder', 'receivedBy', 'signatures.user'];
+            $paymentReceptions = PaymentReception::query()
+                ->where('branch_id', $branchId)
+                ->where('status', '!=', PaymentReception::STATUS_CONFIRMED)
+                ->with($receptionRelations)
+                ->orderByDesc('created_at')
+                ->limit(20)
+                ->get()
+                ->map(fn (PaymentReception $reception) => $reception->presentFor($request->user()))
+                ->values();
+        }
 
         return Inertia::render('Dashboard/Index', [
             'pendingServiceOrders' => $pendingServiceOrders,

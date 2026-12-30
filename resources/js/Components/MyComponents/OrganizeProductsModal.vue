@@ -209,6 +209,21 @@ const taxonomyLabel = (product) => {
     const category = product.category_name || 'Sin categoría';
     return product.subcategory_name ? `${category} › ${product.subcategory_name}` : category;
 };
+
+const handleCategoryDeleted = (categoryId) => {
+    if (sameId(selectedCategoryId.value, categoryId)) {
+        selectedCategoryId.value = null;
+        selectedSubcategoryId.value = null;
+    }
+    loadProducts();
+};
+
+const handleSubcategoryDeleted = (subcategoryId) => {
+    if (sameId(selectedSubcategoryId.value, subcategoryId)) {
+        selectedSubcategoryId.value = null;
+    }
+    loadProducts();
+};
 </script>
 
 <template>
@@ -386,10 +401,15 @@ const taxonomyLabel = (product) => {
         </n-card>
     </n-modal>
 
-    <CategoryManagerModal v-model:show="showCategoryManager" :categories="props.categories" />
+    <CategoryManagerModal
+        v-model:show="showCategoryManager"
+        :categories="props.categories"
+        @deleted="handleCategoryDeleted"
+    />
     <SubcategoryManagerModal
         v-model:show="showSubcategoryManager"
         :categories="props.categories"
         :initial-category-id="selectedCategoryId"
+        @deleted="handleSubcategoryDeleted"
     />
 </template>
