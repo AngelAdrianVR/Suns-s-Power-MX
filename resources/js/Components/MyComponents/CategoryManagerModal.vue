@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue';
-import { useForm } from '@inertiajs/vue3';
+import { ref, watch } from 'vue';
+import { useForm, router } from '@inertiajs/vue3';
 import {
     NButton,
     NCard,
@@ -14,7 +14,7 @@ import {
     NThing,
     createDiscreteApi,
 } from 'naive-ui';
-import { AddOutline, ListOutline, TrashOutline } from '@vicons/ionicons5';
+import { AddOutline, ChevronDownOutline, ChevronUpOutline, ListOutline, TrashOutline } from '@vicons/ionicons5';
 import TaxonomyDeleteModal from './TaxonomyDeleteModal.vue';
 
 const props = defineProps({
@@ -28,10 +28,51 @@ const { notification } = createDiscreteApi(['notification']);
 
 const showDeleteModal = ref(false);
 const deleteTarget = ref(null);
+const reorderingId = ref(null);
+
+const orderedCategories = ref([]);
+
+watch(
+    () => props.categories,
+    (categories) => {
+        orderedCategories.value = [...(categories || [])];
+    },
+    { immediate: true, deep: true }
+);
 
 const categoryForm = useForm({
     name: '',
 });
+
+const moveCategory = (index, direction) => {
+    const targetIndex = index + direction;
+    if (reorderingId.value !== null || targetIndex < 0 || targetIndex >= orderedCategories.value.length) {
+        return;
+    }
+
+    const next = [...orderedCategories.value];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    orderedCategories.value = next;
+
+    reorderingId.value = moved.id;
+    router.post(route('categories.reorder'), {
+        items: next.map((category, position) => ({
+            id: category.id,
+            order: position + 1,
+        })),
+    }, {
+        preserveScroll: true,
+        preserveState: true,
+        onError: () => {
+            orderedCategories.value = [...props.categories];
+            notification.error({ title: 'Error', content: 'No se pudo guardar el orden de las categorías.' });
+        },
+        onFinish: () => {
+            reorderingId.value = null;
+        },
+    });
+};
 
 const createCategory = () => {
     if (!categoryForm.name.trim()) return;
@@ -98,36 +139,66 @@ const handleCategoryDeleted = (categoryId) => {
                     </span>
                 </div>
 
-                <div class="max-h-72 overflow-y-auto pr-2">
-                    <n-list hoverable>
-                        <n-list-item v-for="category in props.categories" :key="category.id">
-                            <template #suffix>
-                                <n-button size="tiny" type="error" ghost circle @click="openDeleteModal(category)">
-                                    <template #icon><n-icon><TrashOutline /></n-icon></template>
-                                </n-button>
-                            </template>
-                            <n-thing :title="category.name">
-                                <template #description>
-                                    <div v-if="category.subcategories?.length" class="mt-1 flex flex-wrap gap-1">
-                                        <n-tag
-                                            v-for="subcategory in category.subcategories"
-                                            :key="subcategory.id"
+                <div>
+                    <p class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">
+                        Orden de aparición
+                    </p>
+                    <div class="max-h-72 overflow-y-auto pr-2">
+                        <n-list hoverable>
+                            <n-list-item v-for="(category, index) in orderedCategories" :key="category.id">
+                                <template #suffix>
+                                    <div class="flex items-center gap-1">
+                                        <span class="inline-flex h-5 min-w-5 items-center justify-center rounded bg-gray-100 px-1 text-[10px] font-bold text-gray-500">
+                                            {{ index + 1 }}
+                                        </span>
+                                        <n-button
                                             size="tiny"
-                                            :bordered="false"
-                                            type="info"
+                                            quaternary
+                                            circle
+                                            title="Subir"
+                                            :disabled="index === 0 || reorderingId !== null"
+                                            @click="moveCategory(index, -1)"
                                         >
-                                            {{ subcategory.name }}
-                                        </n-tag>
+                                            <template #icon><n-icon :size="14"><ChevronUpOutline /></n-icon></template>
+                                        </n-button>
+                                        <n-button
+                                            size="tiny"
+                                            quaternary
+                                            circle
+                                            title="Bajar"
+                                            :disabled="index === orderedCategories.length - 1 || reorderingId !== null"
+                                            @click="moveCategory(index, 1)"
+                                        >
+                                            <template #icon><n-icon :size="14"><ChevronDownOutline /></n-icon></template>
+                                        </n-button>
+                                        <n-button size="tiny" type="error" ghost circle @click="openDeleteModal(category)">
+                                            <template #icon><n-icon><TrashOutline /></n-icon></template>
+                                        </n-button>
                                     </div>
-                                    <span v-else class="mt-1 block text-xs text-gray-400">Sin subcategorías</span>
                                 </template>
-                            </n-thing>
-                        </n-list-item>
+                                <n-thing :title="category.name">
+                                    <template #description>
+                                        <div v-if="category.subcategories?.length" class="mt-1 flex flex-wrap gap-1">
+                                            <n-tag
+                                                v-for="subcategory in category.subcategories"
+                                                :key="subcategory.id"
+                                                size="tiny"
+                                                :bordered="false"
+                                                type="info"
+                                            >
+                                                {{ subcategory.name }}
+                                            </n-tag>
+                                        </div>
+                                        <span v-else class="mt-1 block text-xs text-gray-400">Sin subcategorías</span>
+                                    </template>
+                                </n-thing>
+                            </n-list-item>
 
-                        <div v-if="props.categories.length === 0" class="py-4 text-center text-xs text-gray-400">
-                            No hay categorías registradas.
-                        </div>
-                    </n-list>
+                            <div v-if="orderedCategories.length === 0" class="py-4 text-center text-xs text-gray-400">
+                                No hay categorías registradas.
+                            </div>
+                        </n-list>
+                    </div>
                 </div>
             </div>
 

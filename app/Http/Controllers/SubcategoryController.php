@@ -27,6 +27,29 @@ class SubcategoryController extends Controller
         return back()->with('success', 'Subcategoría creada exitosamente.');
     }
 
+    public function reorder(Request $request)
+    {
+        $validated = $request->validate([
+            'category_id' => ['required', 'integer', Rule::exists('categories', 'id')],
+            'items' => 'required|array|min:1',
+            'items.*.id' => [
+                'required',
+                'integer',
+                Rule::exists('subcategories', 'id')
+                    ->where(fn ($query) => $query->where('category_id', $request->input('category_id'))),
+            ],
+            'items.*.order' => ['required', 'integer', 'min:0'],
+        ]);
+
+        DB::transaction(function () use ($validated) {
+            foreach ($validated['items'] as $item) {
+                Subcategory::whereKey($item['id'])->update(['order' => $item['order']]);
+            }
+        });
+
+        return back()->with('success', 'Orden de subcategorías actualizado.');
+    }
+
     /**
      * Productos que quedarían sin subcategoría al eliminarla, para mostrarlos
      * en el modal de confirmación.

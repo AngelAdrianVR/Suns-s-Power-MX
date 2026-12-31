@@ -100,7 +100,10 @@ class HandleInertiaRequests extends Middleware
 
         return [
             ...parent::share($request),
-            
+
+            // Token CSRF actual para que axios lo use incluso después de navegaciones Inertia.
+            'csrf_token' => $request->session()->token(),
+
             'auth' => [
                 'user' => $user,
                 

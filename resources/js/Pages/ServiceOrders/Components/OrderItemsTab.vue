@@ -476,7 +476,8 @@ const removeProduct = (itemId) => {
         <!-- MODAL: Agregar Productos (selección múltiple) -->
         <n-modal v-model:show="showProductModal">
             <n-card
-                style="width: 960px; max-width: 96vw;"
+                class="order-picker-modal"
+                style="width: 1120px; max-width: 96vw; max-height: 92vh; overflow-y: auto;"
                 title="Asignar Materiales a la Orden"
                 :bordered="false"
                 size="huge"
@@ -486,20 +487,19 @@ const removeProduct = (itemId) => {
                 @close="showProductModal = false"
             >
                 <div class="space-y-3">
-                    <div class="max-h-[42vh] overflow-y-auto pr-1">
-                        <ProductCategoryBrowser
-                            :categories="availableCategories"
-                            :products="available_products"
-                            multiple
-                            :selected-ids="selectedProductIds"
-                            :show-prices="can_view_product_costs"
-                            price-key="purchase_price"
-                            action-label="Seleccionar"
-                            search-placeholder="Buscar producto por nombre o SKU..."
-                            empty-text="No hay productos disponibles para asignar."
-                            @update:selected-ids="handleSelectionChange"
-                        />
-                    </div>
+                    <ProductCategoryBrowser
+                        :categories="availableCategories"
+                        :products="available_products"
+                        multiple
+                        split
+                        :selected-ids="selectedProductIds"
+                        :show-prices="can_view_product_costs"
+                        price-key="purchase_price"
+                        action-label="Seleccionar"
+                        search-placeholder="Buscar producto por nombre o SKU..."
+                        empty-text="No hay productos disponibles para asignar."
+                        @update:selected-ids="handleSelectionChange"
+                    />
 
                     <div v-if="selectedProducts.length" class="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
                         <div class="mb-2 flex items-center justify-between">
@@ -508,7 +508,7 @@ const removeProduct = (itemId) => {
                             </p>
                             <n-button size="tiny" quaternary @click="handleSelectionChange([])">Quitar todos</n-button>
                         </div>
-                        <div class="max-h-44 space-y-2 overflow-y-auto pr-1">
+                        <div class="max-h-32 space-y-2 overflow-y-auto pr-1 sm:max-h-44">
                             <div
                                 v-for="product in selectedProducts"
                                 :key="product.id"

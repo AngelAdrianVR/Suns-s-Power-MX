@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { useForm } from '@inertiajs/vue3';
+import { useForm, router } from '@inertiajs/vue3';
 import {
     NButton,
     NCard,
@@ -14,7 +14,7 @@ import {
     NThing,
     createDiscreteApi,
 } from 'naive-ui';
-import { AddOutline, ListOutline, TrashOutline } from '@vicons/ionicons5';
+import { AddOutline, ChevronDownOutline, ChevronUpOutline, ListOutline, TrashOutline } from '@vicons/ionicons5';
 import { sameId } from '@/utils/productTaxonomy';
 import TaxonomyDeleteModal from './TaxonomyDeleteModal.vue';
 
@@ -43,10 +43,56 @@ const selectedCategory = computed(() =>
 
 const subcategories = computed(() => selectedCategory.value?.subcategories || []);
 
+const orderedSubcategories = ref([]);
+const reorderingId = ref(null);
+
+watch(
+    subcategories,
+    (list) => {
+        orderedSubcategories.value = [...(list || [])];
+    },
+    { immediate: true, deep: true }
+);
+
+watch(selectedCategoryId, () => {
+    reorderingId.value = null;
+});
+
 const form = useForm({
     category_id: null,
     name: '',
 });
+
+const moveSubcategory = (index, direction) => {
+    const targetIndex = index + direction;
+    if (reorderingId.value !== null || targetIndex < 0 || targetIndex >= orderedSubcategories.value.length) {
+        return;
+    }
+
+    const next = [...orderedSubcategories.value];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    orderedSubcategories.value = next;
+
+    reorderingId.value = moved.id;
+    router.post(route('subcategories.reorder'), {
+        category_id: selectedCategoryId.value,
+        items: next.map((subcategory, position) => ({
+            id: subcategory.id,
+            order: position + 1,
+        })),
+    }, {
+        preserveScroll: true,
+        preserveState: true,
+        onError: () => {
+            orderedSubcategories.value = [...subcategories.value];
+            notification.error({ title: 'Error', content: 'No se pudo guardar el orden de las subcategorías.' });
+        },
+        onFinish: () => {
+            reorderingId.value = null;
+        },
+    });
+};
 
 watch(
     () => props.show,
@@ -154,16 +200,41 @@ const handleSubcategoryDeleted = (subcategoryId) => {
 
                 <div class="max-h-64 overflow-y-auto pr-2">
                     <n-list v-if="selectedCategory" hoverable>
-                        <n-list-item v-for="subcategory in subcategories" :key="subcategory.id">
+                        <n-list-item v-for="(subcategory, index) in orderedSubcategories" :key="subcategory.id">
                             <template #suffix>
-                                <n-button size="tiny" type="error" ghost circle @click="openDeleteModal(subcategory)">
-                                    <template #icon><n-icon><TrashOutline /></n-icon></template>
-                                </n-button>
+                                <div class="flex items-center gap-1">
+                                    <span class="inline-flex h-5 min-w-5 items-center justify-center rounded bg-gray-100 px-1 text-[10px] font-bold text-gray-500">
+                                        {{ index + 1 }}
+                                    </span>
+                                    <n-button
+                                        size="tiny"
+                                        quaternary
+                                        circle
+                                        title="Subir"
+                                        :disabled="index === 0 || reorderingId !== null"
+                                        @click="moveSubcategory(index, -1)"
+                                    >
+                                        <template #icon><n-icon :size="14"><ChevronUpOutline /></n-icon></template>
+                                    </n-button>
+                                    <n-button
+                                        size="tiny"
+                                        quaternary
+                                        circle
+                                        title="Bajar"
+                                        :disabled="index === orderedSubcategories.length - 1 || reorderingId !== null"
+                                        @click="moveSubcategory(index, 1)"
+                                    >
+                                        <template #icon><n-icon :size="14"><ChevronDownOutline /></n-icon></template>
+                                    </n-button>
+                                    <n-button size="tiny" type="error" ghost circle @click="openDeleteModal(subcategory)">
+                                        <template #icon><n-icon><TrashOutline /></n-icon></template>
+                                    </n-button>
+                                </div>
                             </template>
                             <n-thing :title="subcategory.name" />
                         </n-list-item>
 
-                        <div v-if="subcategories.length === 0" class="py-4 text-center text-xs text-gray-400">
+                        <div v-if="orderedSubcategories.length === 0" class="py-4 text-center text-xs text-gray-400">
                             Esta categoría aún no tiene subcategorías.
                         </div>
                     </n-list>

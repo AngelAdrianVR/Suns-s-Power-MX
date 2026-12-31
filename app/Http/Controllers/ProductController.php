@@ -25,8 +25,9 @@ class ProductController extends Controller
 {
     private function categoryTree()
     {
-        return Category::with(['subcategories' => fn($query) => $query->orderBy('name')])
+        return Category::with(['subcategories' => fn($query) => $query->orderBy('order')->orderBy('name')])
             ->select('id', 'name')
+            ->orderBy('order')
             ->orderBy('name')
             ->get()
             ->map(function ($category) {

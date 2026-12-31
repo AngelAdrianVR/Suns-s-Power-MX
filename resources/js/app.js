@@ -2,7 +2,7 @@ import './bootstrap';
 import '../css/app.css';
 
 import { createApp, h } from 'vue';
-import { createInertiaApp } from '@inertiajs/vue3';
+import { createInertiaApp, router } from '@inertiajs/vue3';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { ZiggyVue } from '../../vendor/tightenco/ziggy';
 
@@ -24,4 +24,17 @@ createInertiaApp({
     progress: {
         color: '#1a6bb0',
     },
+});
+
+// Mantiene el token CSRF de axios sincronizado tras cada navegación Inertia
+// (por ejemplo, después de iniciar sesión se regenera el token).
+router.on('success', (event) => {
+    const token = event.detail?.page?.props?.csrf_token;
+    if (token && window.axios) {
+        window.axios.defaults.headers.common['X-CSRF-TOKEN'] = token;
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta) {
+            meta.setAttribute('content', token);
+        }
+    }
 });

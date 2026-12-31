@@ -20,12 +20,19 @@ const props = defineProps({
     highlightTaskTitle: { type: String, default: '' },
 });
 
-// NUEVO: Definimos los eventos que este componente puede emitir hacia el padre
-const emit = defineEmits(['upload-success']);
-
 const { hasPermission } = usePermissions();
 const { isOpeningFile, openFileWithRetry } = useSecureFile();
 const { notification } = createDiscreteApi(['notification']);
+
+// Refresca únicamente la orden para mostrar los archivos nuevos sin cambiar de
+// pestaña, sin remontar la vista y sin perder la posición del scroll.
+const refreshOrderFiles = () => {
+    router.reload({
+        only: ['order'],
+        preserveScroll: true,
+        preserveState: true,
+    });
+};
 
 // Resaltado temporal de las evidencias que pertenecen a una tarea.
 const activeHighlightIds = ref([]);
@@ -107,6 +114,7 @@ const saveComment = (evidenceId) => {
 
     form.post(route('service-orders.evidences.upload', evidenceId), {
         preserveScroll: true,
+        preserveState: true,
         onSuccess: () => {
             notification.success({ title: 'Comentario Guardado', content: 'Nota de evidencia actualizada.', duration: 3000 });
             isSavingComment.value = null;
@@ -149,13 +157,13 @@ const handleEvidenceFileChange = (event, evidenceId) => {
 
     form.post(route('service-orders.evidences.upload', evidenceId), {
         preserveScroll: true,
+        preserveState: true,
         onSuccess: () => {
             notification.success({ title: 'Evidencia Completada', content: 'Archivo(s) adjuntado(s) correctamente.', duration: 3000 });
             const input = document.getElementById(`file-evidence-${evidenceId}`);
             if (input) input.value = '';
-            
-            // NUEVO: Avisar al componente padre que haga el "rebote" de pestañas
-            emit('upload-success');
+
+            refreshOrderFiles();
         },
         onError: () => {
             notification.error({ title: 'Error', content: 'No se pudo subir la evidencia.', duration: 3000 });
@@ -178,12 +186,12 @@ const handleFileChange = (event) => {
 
     form.post(route('service-orders.upload-media', props.order.id), {
         preserveScroll: true,
+        preserveState: true,
         onSuccess: () => {
             notification.success({ title: 'Archivo Extra', content: 'Evidencia extra guardada.', duration: 3000 });
             if (fileInput.value) fileInput.value.value = '';
-            
-            // NUEVO: Avisar al componente padre que haga el "rebote" de pestañas
-            emit('upload-success');
+
+            refreshOrderFiles();
         },
         onError: () => notification.error({ title: 'Error', content: 'No se pudo subir.', duration: 3000 })
     });
@@ -213,8 +221,6 @@ const refreshFiles = () => {
                 content: 'Se cargaron todos los archivos de la orden.',
                 duration: 3000
             });
-            // Fuerza al padre a re-renderizar las imágenes (mismo mecanismo que al subir)
-            emit('upload-success');
         },
         onError: () => {
             notification.error({
@@ -313,7 +319,7 @@ const refreshFiles = () => {
                                             <span class="text-[10px] text-emerald-600 font-bold">Ver Documento</span>
                                         </div>
                                         
-                                        <n-popconfirm @positive-click="router.delete(route('media.delete-file', media.id), { preserveScroll: true })">
+                                        <n-popconfirm @positive-click="router.delete(route('media.delete-file', media.id), { preserveScroll: true, preserveState: true })">
                                             <template #trigger>
                                                 <button class="absolute top-1 right-1 bg-white p-1 rounded-full shadow opacity-0 group-hover:opacity-100 transition-opacity text-red-500 hover:text-red-700 z-10">
                                                     <n-icon size="14"><TrashOutline /></n-icon>
@@ -405,7 +411,7 @@ const refreshFiles = () => {
                             {{ file.name || file.file_name }}
                         </p>
                         <PermissionTooltip permission="service_orders.edit" placement="left" :size="11" />
-                        <n-popconfirm v-if="hasPermission('service_orders.edit')" @positive-click="router.delete(route('media.delete-file', file.id), { preserveScroll: true })">
+                        <n-popconfirm v-if="hasPermission('service_orders.edit')" @positive-click="router.delete(route('media.delete-file', file.id), { preserveScroll: true, preserveState: true })">
                             <template #trigger>
                                 <button class="absolute top-2 right-2 bg-white/90 p-1 rounded-full shadow-sm opacity-0 group-hover:opacity-100 transition-opacity text-red-500 hover:text-red-700 z-10">
                                     <n-icon><TrashOutline /></n-icon>

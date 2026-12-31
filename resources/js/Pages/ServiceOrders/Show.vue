@@ -117,16 +117,6 @@ const openEvidencesFromTask = (payload = {}) => {
     handleTabChange('files');
 };
 
-// NUEVO: Función para hacer el salto automático de pestaña y arreglar la carga de imagen en producción
-const bounceTab = () => {
-    handleTabChange('details'); // Salta rápido a una pestaña vecina
-    
-    // Regresa a evidencias después de 100 milisegundos (suficiente para que la url actualice y Vue re-renderice sin que apenas se note)
-    setTimeout(() => {
-        handleTabChange('files');
-    }, 100);
-};
-
 // --- ESTADO Y UTILIDADES ---
 const formatMoneyMX = (amount) => {
     const value = new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(amount ?? 0));
@@ -1000,13 +990,11 @@ const handleDocumentationSelect = (key) => {
                             </div>
                         </n-tab-pane>
 
-                        <!-- NUEVO: Agregamos el listener @upload-success para forzar el rebote -->
                         <n-tab-pane name="files" tab="Evidencias y Documentos">
                             <OrderFilesTab
                                 :order="order"
                                 :highlight-evidence-ids="highlightedEvidenceIds"
                                 :highlight-task-title="highlightEvidenceTaskTitle"
-                                @upload-success="bounceTab"
                             />
                         </n-tab-pane>
 

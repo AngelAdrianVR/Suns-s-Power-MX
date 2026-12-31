@@ -663,14 +663,17 @@ const submit = async () => {
         close();
     } catch (error) {
         const errors = error.response?.data?.errors;
-        const msg = error.response?.data?.message
-            || errors?.signature?.[0]
-            || errors?.photo?.[0]
-            || errors?.amount?.[0]
-            || errors?.service_order_id?.[0]
-            || errors?.payment_installment_id?.[0]
-            || errors?.liquidate?.[0]
-            || 'No se pudo registrar la recepción del pago.';
+        const sessionExpired = [401, 419].includes(error.response?.status);
+        const msg = sessionExpired
+            ? 'Tu sesión expiró. Recarga la página e intenta de nuevo.'
+            : (error.response?.data?.message
+                || errors?.signature?.[0]
+                || errors?.photo?.[0]
+                || errors?.amount?.[0]
+                || errors?.service_order_id?.[0]
+                || errors?.payment_installment_id?.[0]
+                || errors?.liquidate?.[0]
+                || 'No se pudo registrar la recepción del pago.');
 
         notification.error({ title: 'Error', content: msg, duration: 4500 });
     } finally {

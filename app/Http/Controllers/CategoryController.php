@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Product;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class CategoryController extends Controller
 {
@@ -47,13 +48,30 @@ class CategoryController extends Controller
         //
     }
 
+    public function reorder(Request $request)
+    {
+        $validated = $request->validate([
+            'items' => 'required|array|min:1',
+            'items.*.id' => ['required', 'integer', Rule::exists('categories', 'id')],
+            'items.*.order' => ['required', 'integer', 'min:0'],
+        ]);
+
+        DB::transaction(function () use ($validated) {
+            foreach ($validated['items'] as $item) {
+                Category::whereKey($item['id'])->update(['order' => $item['order']]);
+            }
+        });
+
+        return back()->with('success', 'Orden de categorías actualizado.');
+    }
+
     /**
      * Productos que quedarían sin categoría al eliminar la categoría (incluye los
      * de sus subcategorías), para mostrarlos en el modal de confirmación.
      */
     public function products(Category $category)
     {
-        $subcategories = $category->subcategories()->orderBy('name')->get(['id', 'name']);
+        $subcategories = $category->subcategories()->orderBy('order')->orderBy('name')->get(['id', 'name']);
         $subcategoryIds = $subcategories->pluck('id');
 
         $products = Product::query()

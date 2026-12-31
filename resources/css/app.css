@@ -6,6 +6,30 @@
     display: none;
 }
 
+/* Modales de selección de materiales: en móvil aprovechan toda la pantalla */
+@media (max-width: 767px) {
+  .order-picker-modal {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+    --n-padding-top: 10px !important;
+    --n-padding-left: 10px !important;
+    --n-padding-bottom: 10px !important;
+  }
+
+  .order-picker-modal .n-card__content {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+  }
+}
+
 /* Estilos de la barra de scroll personalizada */
 
 /* Para navegadores WebKit (Chrome, Safari, Edge) */

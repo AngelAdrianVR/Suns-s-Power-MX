@@ -552,8 +552,9 @@ class ServiceOrderController extends Controller
             })
             ->values();
 
-        $productCategories = Category::with(['subcategories' => fn($query) => $query->orderBy('name')])
+        $productCategories = Category::with(['subcategories' => fn($query) => $query->orderBy('order')->orderBy('name')])
             ->select('id', 'name')
+            ->orderBy('order')
             ->orderBy('name')
             ->get()
             ->map(function ($category) {

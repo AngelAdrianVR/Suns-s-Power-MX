@@ -305,12 +305,15 @@ const submitAction = async () => {
         resetActionState();
     } catch (error) {
         const errors = error.response?.data?.errors;
-        const msg = error.response?.data?.message
-            || errors?.signature?.[0]
-            || errors?.notes?.[0]
-            || errors?.amount_matches?.[0]
-            || errors?.management_role?.[0]
-            || 'No se pudo actualizar la confirmación del pago.';
+        const sessionExpired = [401, 419].includes(error.response?.status);
+        const msg = sessionExpired
+            ? 'Tu sesión expiró. Recarga la página e intenta de nuevo.'
+            : (error.response?.data?.message
+                || errors?.signature?.[0]
+                || errors?.notes?.[0]
+                || errors?.amount_matches?.[0]
+                || errors?.management_role?.[0]
+                || 'No se pudo actualizar la confirmación del pago.');
 
         notification.error({ title: 'Error', content: msg, duration: 5000 });
     } finally {

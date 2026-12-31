@@ -302,8 +302,9 @@ class SupplierController extends Controller
             })
             ->values();
 
-        $categories = Category::with(['subcategories' => fn($query) => $query->orderBy('name')])
+        $categories = Category::with(['subcategories' => fn($query) => $query->orderBy('order')->orderBy('name')])
             ->select('id', 'name')
+            ->orderBy('order')
             ->orderBy('name')
             ->get()
             ->map(function ($category) {

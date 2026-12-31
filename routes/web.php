@@ -42,6 +42,13 @@ Route::get('/', function () {
     return Inertia::render('Loading');
 });
 
+// Token CSRF fresco para peticiones axios (se usa si la sesión/token expiró).
+Route::get('/csrf-token', function () {
+    return response()
+        ->json(['token' => csrf_token()])
+        ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+})->name('csrf.token');
+
 Route::get('/inicio', function () {
     return Inertia::render('Welcome', [
         'canLogin' => Route::has('login'),
@@ -538,9 +545,13 @@ Route::post('/clients/{client}/documents', [ClientController::class, 'uploadDocu
 
 
 // ---------------------------- Rutas de categorías --------------------------------
+Route::post('categories/reorder', [CategoryController::class, 'reorder'])
+    ->name('categories.reorder');
 Route::get('categories/{category}/products', [CategoryController::class, 'products'])
     ->name('categories.products');
 Route::resource('categories', CategoryController::class);
+Route::post('subcategories/reorder', [\App\Http\Controllers\SubcategoryController::class, 'reorder'])
+    ->name('subcategories.reorder');
 Route::get('subcategories/{subcategory}/products', [\App\Http\Controllers\SubcategoryController::class, 'products'])
     ->name('subcategories.products');
 Route::resource('subcategories', \App\Http\Controllers\SubcategoryController::class)
