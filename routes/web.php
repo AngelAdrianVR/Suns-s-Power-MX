@@ -202,6 +202,10 @@ Route::post('/products/{product}/adjust-stock', [ProductController::class, 'adju
 Route::get('/products/{product}/history', [ProductController::class, 'getHistory'])->name('products.history');
 Route::patch('/products/{product}/subcategory', [ProductController::class, 'updateSubcategory'])
     ->name('products.update_subcategory')->middleware('auth');
+Route::post('/productos/{product}/restore', [ProductController::class, 'restore'])
+    ->name('products.restore')->middleware('auth')->withTrashed();
+Route::delete('/productos/{product}/force', [ProductController::class, 'forceDestroy'])
+    ->name('products.force_destroy')->middleware('auth')->withTrashed();
 Route::resource('productos', ProductController::class)->names('products')
     ->parameters(['productos' => 'product'])->middleware('auth');
 // ... dentro de tu middleware de autenticación:

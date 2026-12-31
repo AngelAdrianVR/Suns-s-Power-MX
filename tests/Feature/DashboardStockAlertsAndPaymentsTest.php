@@ -67,6 +67,34 @@ class DashboardStockAlertsAndPaymentsTest extends TestCase
             );
     }
 
+    public function test_soft_deleted_products_are_excluded_from_low_stock_alerts(): void
+    {
+        [$branch, $user] = $this->makeBranchAndUser();
+        $category = Category::create(['name' => 'Baterías']);
+
+        $product = Product::create([
+            'category_id' => $category->id,
+            'sku' => 'BAT-ELIMINADA',
+            'name' => 'Batería eliminada',
+            'purchase_price' => 100,
+            'sale_price' => 150,
+        ]);
+        $product->branches()->attach($branch->id, [
+            'current_stock' => 0,
+            'min_stock_alert' => 5,
+            'location_in_warehouse' => 'N/A',
+        ]);
+        $product->delete();
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Dashboard/Index')
+                ->has('lowStockProducts', 0)
+                ->where('kpis.total_low_stock', 0)
+            );
+    }
+
     public function test_dashboard_payment_confirmations_require_permission(): void
     {
         [$branch, $user] = $this->makeBranchAndUser();

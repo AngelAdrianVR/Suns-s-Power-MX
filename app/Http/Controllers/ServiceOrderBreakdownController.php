@@ -637,7 +637,7 @@ class ServiceOrderBreakdownController extends Controller
     {
         return [
             'items' => ['present', 'array'],
-            'items.*.product_id' => ['required', 'exists:products,id'],
+            'items.*.product_id' => ['nullable', 'exists:products,id'],
             'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
             'items.*.unit' => ['required', 'string', 'in:' . ServiceOrderBreakdownItem::UNIT_PIECE . ',' . ServiceOrderBreakdownItem::UNIT_METER],
         ];
@@ -645,10 +645,27 @@ class ServiceOrderBreakdownController extends Controller
 
     private function replaceItems(ServiceOrderBreakdown $breakdown, array $items, $user = null, string $context = 'Edición de despiece'): void
     {
-        $existing = $breakdown->items()->with('product')->get()->keyBy('product_id');
+        $existing = $breakdown->items()
+            ->with('product')
+            ->whereNotNull('product_id')
+            ->get()
+            ->keyBy('product_id');
+
+        $preservedUnlinkedItems = $breakdown->items()
+            ->whereNull('product_id')
+            ->get(['product_id', 'quantity', 'unit'])
+            ->map(fn ($item) => [
+                'product_id' => null,
+                'quantity' => (float) $item->quantity,
+                'unit' => $item->unit,
+            ])
+            ->all();
 
         $incoming = [];
         foreach ($items as $item) {
+            if (empty($item['product_id'])) {
+                continue;
+            }
             if (isset($incoming[$item['product_id']])) {
                 continue;
             }
@@ -730,6 +747,10 @@ class ServiceOrderBreakdownController extends Controller
                 'quantity' => $newItem['quantity'],
                 'unit' => $newItem['unit'],
             ]);
+        }
+
+        foreach ($preservedUnlinkedItems as $item) {
+            $breakdown->items()->create($item);
         }
     }
 

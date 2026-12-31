@@ -110,7 +110,12 @@
             <tbody>
                 @foreach ($breakdown['items'] as $item)
                     <tr>
-                        <td>{{ $item['name'] }}</td>
+                        <td>
+                            {{ $item['name'] }}
+                            @if (! empty($item['product_deleted']) && empty($is_public))
+                                <span style="color: #dc2626; font-size: 9px;">(Producto eliminado)</span>
+                            @endif
+                        </td>
                         <td>{{ $item['sku'] }}</td>
                         <td style="text-align: right; font-weight: bold;">{{ rtrim(rtrim(number_format((float) $item['quantity'], 2, '.', ''), '0'), '.') }}</td>
                         <td style="text-align: right;">{{ $item['unit_label'] }}</td>

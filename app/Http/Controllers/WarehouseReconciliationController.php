@@ -55,8 +55,9 @@ class WarehouseReconciliationController extends Controller
                 return [
                     'id' => $item->id,
                     'product_id' => $item->product_id,
-                    'product_name' => $product?->name ?? 'Producto Eliminado',
+                    'product_name' => $product?->name ?? 'Producto eliminado',
                     'product_sku' => $product?->sku ?? 'N/A',
+                    'product_deleted' => $product === null || $product->trashed(),
                     'description' => $product?->description,
                     'category_id' => $product?->category_id,
                     'category_name' => $product?->category?->name ?? 'Sin Categoría',
@@ -134,7 +135,7 @@ class WarehouseReconciliationController extends Controller
         $validated = $request->validate([
             'items' => 'required|array',
             'items.*.id' => 'nullable|integer',
-            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.product_id' => 'nullable|exists:products,id',
             'items.*.used' => 'required|numeric|min:0',
         ]);
 
@@ -163,7 +164,7 @@ class WarehouseReconciliationController extends Controller
                 $item->save();
 
                 // 2. Ajustamos el almacén (Sobrantes o Faltantes)
-                if ($difference > 0) {
+                if ($item->product && $difference > 0) {
                     InventoryService::addStock(
                         product: $item->product,
                         branchId: $serviceOrder->branch_id,
@@ -172,7 +173,7 @@ class WarehouseReconciliationController extends Controller
                         reference: $serviceOrder,
                         notes: "Sobrante conciliado de instalación. Orden #{$serviceOrder->id}"
                     );
-                } elseif ($difference < 0) {
+                } elseif ($item->product && $difference < 0) {
                     $extraNeeded = abs($difference);
                     InventoryService::removeStock(
                         product: $item->product,
@@ -188,7 +189,7 @@ class WarehouseReconciliationController extends Controller
             // Materiales adicionales agregados por almacén durante la conciliación:
             // no estaban asignados a la orden, pero sí se utilizaron en la instalación.
             foreach ($newItems as $newItem) {
-                $product = Product::find($newItem['product_id']);
+                $product = ! empty($newItem['product_id']) ? Product::find($newItem['product_id']) : null;
                 $quantityUsed = (float) $newItem['used'];
 
                 if (! $product || $quantityUsed <= 0) {

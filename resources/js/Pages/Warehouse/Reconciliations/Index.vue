@@ -148,6 +148,7 @@ const confirmAddReconciliationMaterials = () => {
             product_id: product.id,
             product_name: product.name,
             product_sku: product.sku,
+            product_deleted: false,
             description: product.description,
             category_id: product.category_id,
             category_name: product.category_name || 'Sin Categoría',
@@ -390,7 +391,12 @@ const confirmReconciliation = () => {
                                                 :size="36"
                                             />
                                             <div>
-                                                <p class="font-semibold text-gray-800">{{ item.product_name }}</p>
+                                                <p class="font-semibold text-gray-800 flex flex-wrap items-center gap-1.5">
+                                                    <span>{{ item.product_name }}</span>
+                                                    <n-tag v-if="item.product_deleted" type="error" size="tiny" :bordered="false" round>
+                                                        Producto eliminado
+                                                    </n-tag>
+                                                </p>
                                                 <span class="text-[10px] text-gray-400">{{ item.product_sku }}</span>
                                             </div>
                                         </div>

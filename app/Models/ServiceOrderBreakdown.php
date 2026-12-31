@@ -139,6 +139,7 @@ class ServiceOrderBreakdown extends Model
                     'product_id' => $item->product_id,
                     'name' => $product?->name ?? 'Producto eliminado',
                     'sku' => $product?->sku ?? 'N/A',
+                    'product_deleted' => $product === null || $product->trashed(),
                     'description' => $product?->description,
                     'category_id' => $product?->category_id,
                     'category_name' => $product?->category?->name ?? 'Sin categoría',

@@ -210,9 +210,14 @@ const handlePageChange = (page) => {
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100 bg-white">
-                                <tr v-for="item in selectedRow.presentation?.items || []" :key="item.product_id">
+                                <tr v-for="item in selectedRow.presentation?.items || []" :key="item.id ?? item.product_id">
                                     <td class="px-3 py-2">
-                                        <p class="font-semibold text-gray-800">{{ item.name }}</p>
+                                        <p class="font-semibold text-gray-800 flex flex-wrap items-center gap-1.5">
+                                            <span>{{ item.name }}</span>
+                                            <n-tag v-if="item.product_deleted" type="error" size="tiny" :bordered="false" round>
+                                                Producto eliminado
+                                            </n-tag>
+                                        </p>
                                         <p class="text-[10px] font-mono text-gray-400">{{ item.sku }}</p>
                                     </td>
                                     <td class="px-3 py-2 text-xs text-gray-600">

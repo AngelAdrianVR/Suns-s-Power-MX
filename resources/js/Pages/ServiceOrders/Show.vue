@@ -442,8 +442,9 @@ const openMaterialReportModal = () => {
         return {
             id: item.id,
             product_id: product.id ?? null,
-            name: product.name || 'Producto Eliminado',
+            name: product.name || 'Producto eliminado',
             sku: product.sku || 'N/A',
+            product_deleted: Boolean(item.product_deleted || product.deleted_at || !item.product),
             description: product.description || '',
             image_url: product.image_url || '',
             attachments: product.attachments || [],
@@ -1103,7 +1104,12 @@ const handleDocumentationSelect = (key) => {
                                             :size="36"
                                         />
                                         <div>
-                                            <p class="font-semibold text-gray-800">{{ item.name }}</p>
+                                            <p class="font-semibold text-gray-800 flex flex-wrap items-center gap-1.5">
+                                                <span>{{ item.name }}</span>
+                                                <n-tag v-if="item.product_deleted" type="error" size="tiny" :bordered="false" round>
+                                                    Producto eliminado
+                                                </n-tag>
+                                            </p>
                                             <span class="text-[10px] text-gray-400">{{ item.sku }}</span>
                                         </div>
                                     </div>

@@ -134,6 +134,7 @@ const normalizedItems = computed(() => sortedItems.value.map((item) => {
         ...item,
         name: product.name || '',
         sku: product.sku || '',
+        product_deleted: Boolean(item.product_deleted || product.deleted_at || !item.product),
         category_id: product.category_id ?? null,
         subcategory_id: product.subcategory_id ?? null,
         category_name: product.category?.name ?? product.category_name ?? 'Sin Categoría',
@@ -362,7 +363,12 @@ const removeProduct = (itemId) => {
                                     :size="40"
                                 />
                                 <div>
-                                    <p class="font-bold text-gray-800">{{ item.product?.name || 'Producto Eliminado' }}</p>
+                                    <p class="font-bold text-gray-800 flex flex-wrap items-center gap-1.5">
+                                        <span>{{ item.product?.name || 'Producto eliminado' }}</span>
+                                        <n-tag v-if="item.product_deleted" type="error" size="tiny" :bordered="false" round>
+                                            Producto eliminado
+                                        </n-tag>
+                                    </p>
                                     <p class="text-xs text-gray-500">{{ item.product?.sku || 'N/A' }}</p>
                                     <p v-if="item.subcategory_name" class="text-[10px] text-indigo-500">
                                         {{ item.category_name }} › {{ item.subcategory_name }}
@@ -591,8 +597,11 @@ const removeProduct = (itemId) => {
                             </p>
                             <span class="whitespace-nowrap text-[11px] text-gray-400">{{ log.created_at }}</span>
                         </div>
-                        <p class="mt-1 font-semibold text-gray-800">
-                            {{ log.product_name }}
+                        <p class="mt-1 font-semibold text-gray-800 flex flex-wrap items-center gap-1.5">
+                            <span>{{ log.product_name }}</span>
+                            <n-tag v-if="log.product_deleted" type="error" size="tiny" :bordered="false" round>
+                                Producto eliminado
+                            </n-tag>
                             <span v-if="log.product_sku" class="font-mono text-[11px] font-normal text-gray-400">{{ log.product_sku }}</span>
                         </p>
                         <p v-if="log.quantity_summary" class="mt-0.5 text-gray-600">{{ log.quantity_summary }}</p>

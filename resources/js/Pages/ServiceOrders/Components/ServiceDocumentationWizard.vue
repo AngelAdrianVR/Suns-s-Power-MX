@@ -464,7 +464,12 @@ const generateExpediente = () => {
                                     @click="toggleProduct(product.id)"
                                 >
                                     <div class="min-w-0">
-                                        <p class="text-sm font-semibold text-gray-800 truncate">{{ product.name }}</p>
+                                        <p class="text-sm font-semibold text-gray-800 flex flex-wrap items-center gap-1.5">
+                                            <span class="truncate">{{ product.name }}</span>
+                                            <n-tag v-if="product.product_deleted" type="error" size="tiny" :bordered="false" round>
+                                                Producto eliminado
+                                            </n-tag>
+                                        </p>
                                         <p class="text-[11px] text-gray-400">
                                             {{ product.sku || 'Sin SKU' }} · {{ product.quantity }} en la orden · {{ product.media.length }} archivo(s)
                                         </p>

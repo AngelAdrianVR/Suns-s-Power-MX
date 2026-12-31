@@ -59,9 +59,11 @@ const formatCurrency = (value) => new Intl.NumberFormat('es-MX', {
 }).format(Number(value || 0));
 
 const normalizeItem = (item) => ({
+    id: item.id ?? null,
     product_id: item.product_id,
     name: item.name,
     sku: item.sku,
+    product_deleted: Boolean(item.product_deleted),
     description: item.description,
     category_name: item.category_name,
     subcategory_name: item.subcategory_name,
@@ -227,6 +229,7 @@ const itemFromProduct = (product, quantity, unit) => ({
     product_id: product.id,
     name: product.name,
     sku: product.sku,
+    product_deleted: false,
     description: product.description,
     category_name: product.category_name || 'Sin categoría',
     subcategory_name: product.subcategory_name || null,
@@ -626,12 +629,17 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 bg-white">
-                    <tr v-for="item in items" :key="item.product_id" class="hover:bg-gray-50/60">
+                    <tr v-for="item in items" :key="item.id ?? item.product_id ?? item.name" class="hover:bg-gray-50/60">
                         <td class="px-4 py-2.5 text-sm text-gray-800">
                             <div class="flex items-center gap-3">
                                 <ProductThumbButton :product="itemProduct(item)" :size="38" />
                                 <div class="min-w-0">
-                                    <p class="truncate font-semibold text-gray-800">{{ item.name }}</p>
+                                    <p class="font-semibold text-gray-800 flex flex-wrap items-center gap-1.5">
+                                        <span class="truncate">{{ item.name }}</span>
+                                        <n-tag v-if="item.product_deleted" type="error" size="tiny" :bordered="false" round>
+                                            Producto eliminado
+                                        </n-tag>
+                                    </p>
                                     <p class="text-xs text-gray-400 font-mono">{{ item.sku }}</p>
                                     <p class="text-[10px] text-indigo-500">
                                         {{ item.category_name }}<span v-if="item.subcategory_name"> › {{ item.subcategory_name }}</span>
@@ -641,7 +649,7 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                         </td>
                         <td class="px-4 py-2.5 text-center">
                             <n-input-number
-                                v-if="canEditItems"
+                                v-if="canEditItems && item.product_id"
                                 v-model:value="item.quantity"
                                 :min="0"
                                 :step="1"
@@ -653,7 +661,7 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                         </td>
                         <td class="px-4 py-2.5 text-center">
                             <n-select
-                                v-if="canEditItems"
+                                v-if="canEditItems && item.product_id"
                                 v-model:value="item.unit"
                                 :options="unitOptions"
                                 size="small"
@@ -670,7 +678,14 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                             {{ formatCurrency(item.purchase_price * item.quantity) }}
                         </td>
                         <td v-if="canEditItems" class="px-4 py-2.5 text-right">
-                            <n-button circle quaternary type="error" size="small" @click="removeItem(item.product_id)">
+                            <n-button
+                                v-if="item.product_id"
+                                circle
+                                quaternary
+                                type="error"
+                                size="small"
+                                @click="removeItem(item.product_id)"
+                            >
                                 <template #icon><n-icon><TrashOutline /></n-icon></template>
                             </n-button>
                         </td>
@@ -773,8 +788,9 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
                         <span v-if="group.subcategory" class="font-normal text-indigo-500">› {{ group.subcategory }}</span>
                     </p>
                     <div class="flex flex-wrap gap-1.5">
-                        <n-tag v-for="item in group.items" :key="item.product_id" size="small" :bordered="false" type="info">
+                        <n-tag v-for="item in group.items" :key="item.id ?? item.product_id ?? item.name" size="small" :bordered="false" type="info">
                             {{ item.name }}: {{ formatQuantity(item.quantity) }} {{ item.unit === 'metro' ? 'm' : 'pza' }}
+                            <span v-if="item.product_deleted" class="font-semibold text-red-500"> · Producto eliminado</span>
                         </n-tag>
                     </div>
                 </div>
@@ -979,7 +995,7 @@ const hasBreakdownItems = computed(() => items.value.length > 0);
             >
                 <div class="space-y-3">
                     <div class="max-h-52 overflow-y-auto rounded-xl border border-gray-100 bg-gray-50/60 p-3 space-y-1.5">
-                        <div v-for="item in items" :key="item.product_id" class="flex items-center justify-between gap-2 text-xs">
+                        <div v-for="item in items" :key="item.id ?? item.product_id ?? item.name" class="flex items-center justify-between gap-2 text-xs">
                             <div class="min-w-0">
                                 <p class="truncate font-semibold text-gray-800">{{ item.name }}</p>
                                 <p class="text-[10px] text-gray-400">{{ item.category_name }}<template v-if="item.subcategory_name"> › {{ item.subcategory_name }}</template></p>

@@ -4,11 +4,20 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\PurchaseOrderItem;
+use App\Models\ServiceDocumentationAttachment;
+use App\Models\ServiceOrderBreakdownItem;
+use App\Models\ServiceOrderItem;
+use App\Models\ServiceOrderMaterialLog;
+use App\Models\StockMovement;
 use App\Models\Subcategory;
 use App\Services\InventoryService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Carbon\Carbon;
 
@@ -41,10 +50,16 @@ class ProductController extends Controller
         $search = $filters['search'] ?? null;
         $categoryId = $filters['category_id'] ?? null;
         $subcategoryId = $filters['subcategory_id'] ?? null;
+        $onlyDeleted = $request->boolean('deleted');
         
         $branchId = session('current_branch_id') ?? Auth::user()->branch_id;
 
-        $products = Product::with(['category', 'subcategory', 'media'])
+        $productsQuery = Product::query();
+        if ($onlyDeleted) {
+            $productsQuery->onlyTrashed();
+        }
+
+        $products = $productsQuery->with(['category', 'subcategory', 'media'])
             ->with(['branches' => function ($query) use ($branchId) {
                 $query->where('branches.id', $branchId);
             }])
@@ -86,6 +101,7 @@ class ProductController extends Controller
                     'stock' => $branchData ? (float) $branchData->current_stock : 0,
                     'min_stock' => $branchData ? (float) $branchData->min_stock_alert : 0,
                     'location' => $branchData ? $branchData->location_in_warehouse : 'No asignado',
+                    'deleted_at' => $product->deleted_at?->format('d/m/Y H:i'),
                 ];
             });
 
@@ -93,6 +109,8 @@ class ProductController extends Controller
             'products' => $products,
             'filters' => $filters,
             'categories' => $this->categoryTree(),
+            'show_deleted' => $onlyDeleted,
+            'trashed_count' => Product::onlyTrashed()->count(),
         ]);
     }
 
@@ -401,6 +419,72 @@ class ProductController extends Controller
     {
         $product->delete();
         return redirect()->back()->with('success', 'Producto eliminado.');
+    }
+
+    public function restore(Product $product)
+    {
+        abort_unless(Auth::user()->can('products.delete'), 403);
+
+        if (! $product->trashed()) {
+            return redirect()->back()->with('success', 'El producto ya está activo.');
+        }
+
+        $product->restore();
+
+        return redirect()->back()->with('success', 'Producto restaurado correctamente.');
+    }
+
+    public function forceDestroy(Product $product)
+    {
+        abort_unless(Auth::user()->can('products.delete'), 403);
+
+        if (! $product->trashed()) {
+            throw ValidationException::withMessages([
+                'delete' => 'Solo se pueden eliminar definitivamente los productos que están en la papelera.',
+            ]);
+        }
+
+        $productId = $product->id;
+
+        try {
+            DB::transaction(function () use ($product, $productId) {
+                // Se desvinculan las referencias históricas sin borrar las órdenes,
+                // movimientos ni despieces que las contienen.
+                ServiceOrderItem::where('product_id', $productId)->update(['product_id' => null]);
+                PurchaseOrderItem::where('product_id', $productId)->update(['product_id' => null]);
+                StockMovement::where('product_id', $productId)->update(['product_id' => null]);
+                ServiceOrderBreakdownItem::where('product_id', $productId)->update(['product_id' => null]);
+                ServiceOrderMaterialLog::where('product_id', $productId)->update(['product_id' => null]);
+
+                // Se desvinculan explícitamente las relaciones de configuración para
+                // no depender de eliminaciones en cascada de la base de datos.
+                $product->branches()->detach();
+                $product->suppliers()->detach();
+                $product->systemTypes()->detach();
+
+                $mediaItems = $product->getMedia('product_images')
+                    ->merge($product->getMedia('product_attachments'));
+                $referencedMediaIds = ServiceDocumentationAttachment::whereIn('media_id', $mediaItems->pluck('id'))
+                    ->pluck('media_id')
+                    ->all();
+
+                foreach ($mediaItems as $mediaItem) {
+                    if (! in_array($mediaItem->id, $referencedMediaIds, true)) {
+                        $mediaItem->delete();
+                    }
+                }
+
+                $product->forceDelete();
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+
+            throw ValidationException::withMessages([
+                'delete' => 'No se pudo eliminar definitivamente el producto porque ocurrió un error al desvincular sus registros relacionados.',
+            ]);
+        }
+
+        return redirect()->back()->with('success', 'Producto eliminado definitivamente.');
     }
 
     public function updateSubcategory(Request $request, Product $product)

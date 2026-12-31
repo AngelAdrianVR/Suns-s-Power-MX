@@ -252,6 +252,7 @@ class ServiceDocumentationController extends Controller
                     'id' => $product->id,
                     'name' => $product->name,
                     'sku' => $product->sku,
+                    'product_deleted' => $product->trashed(),
                     'quantity' => (float) $item->quantity,
                     'media' => $media,
                 ];

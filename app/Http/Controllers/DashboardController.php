@@ -48,6 +48,7 @@ class DashboardController extends Controller
         // 2. Productos con Stock Bajo (un mínimo de 0 desactiva las alertas)
         $lowStockProducts = DB::table('branch_product')
             ->join('products', 'branch_product.product_id', '=', 'products.id')
+            ->whereNull('products.deleted_at')
             ->where('branch_product.branch_id', $branchId)
             ->where('branch_product.min_stock_alert', '>', 0)
             ->whereRaw('branch_product.current_stock <= branch_product.min_stock_alert')
@@ -196,9 +197,11 @@ class DashboardController extends Controller
             'total_pending_services' => ServiceOrder::where('branch_id', $branchId)->where('status', 'En Proceso')->count(),
             
             'total_low_stock' => DB::table('branch_product')
-                ->where('branch_id', $branchId)
-                ->where('min_stock_alert', '>', 0)
-                ->whereRaw('current_stock <= min_stock_alert')
+                ->join('products', 'branch_product.product_id', '=', 'products.id')
+                ->whereNull('products.deleted_at')
+                ->where('branch_product.branch_id', $branchId)
+                ->where('branch_product.min_stock_alert', '>', 0)
+                ->whereRaw('branch_product.current_stock <= branch_product.min_stock_alert')
                 ->count(),
 
             'monthly_sales' => $canViewGlobalMoneyTotals

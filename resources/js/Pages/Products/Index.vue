@@ -9,7 +9,8 @@ import {
 } from 'naive-ui';
 import { 
     SearchOutline, AddOutline, CreateOutline, TrashOutline, CubeOutline, AlertCircleOutline,
-    AttachOutline, CloudDownloadOutline, OpenOutline, DocumentTextOutline, ImageOutline, ListOutline
+    AttachOutline, CloudDownloadOutline, OpenOutline, DocumentTextOutline, ImageOutline, ListOutline,
+    RefreshOutline
 } from '@vicons/ionicons5';
 import PermissionTooltip from '@/Components/MyComponents/PermissionTooltip.vue';
 import ProductSubcategoryModal from '@/Components/MyComponents/ProductSubcategoryModal.vue';
@@ -20,6 +21,8 @@ const props = defineProps({
     products: Object,
     filters: Object,
     categories: { type: Array, default: () => [] },
+    show_deleted: { type: Boolean, default: false },
+    trashed_count: { type: Number, default: 0 },
 });
 
 // Permisos
@@ -34,6 +37,7 @@ const normalizeFilterId = (value) => (value === null || value === undefined || v
 const search = ref(props.filters.search || '');
 const categoryFilter = ref(normalizeFilterId(props.filters.category_id));
 const subcategoryFilter = ref(normalizeFilterId(props.filters.subcategory_id));
+const showDeleted = ref(Boolean(props.show_deleted));
 
 const categoryFilterOptions = computed(() =>
     (props.categories || []).map((category) => ({ label: category.name, value: category.id }))
@@ -51,10 +55,16 @@ const buildFilterParams = (extra = {}) => ({
     ...(search.value ? { search: search.value } : {}),
     ...(categoryFilter.value ? { category_id: categoryFilter.value } : {}),
     ...(subcategoryFilter.value ? { subcategory_id: subcategoryFilter.value } : {}),
+    ...(showDeleted.value ? { deleted: 1 } : {}),
     ...extra,
 });
 
 const applyFilters = () => {
+    router.get(route('products.index'), buildFilterParams(), { preserveState: true, replace: true });
+};
+
+const toggleDeleted = () => {
+    showDeleted.value = !showDeleted.value;
     router.get(route('products.index'), buildFilterParams(), { preserveState: true, replace: true });
 };
 
@@ -77,6 +87,13 @@ watch(search, () => {
         applyFilters();
     }, 300);
 });
+
+watch(
+    () => props.show_deleted,
+    (value) => {
+        showDeleted.value = Boolean(value);
+    }
+);
 
 // Modal de archivos
 const showFilesModal = ref(false);
@@ -160,7 +177,7 @@ const formatCurrency = (value) => {
 const confirmDelete = (product) => {
     dialog.warning({
         title: 'Eliminar Producto',
-        content: `¿Estás seguro de que deseas eliminar "${product.name}"? Esta acción no se puede deshacer.`,
+        content: `¿Estás seguro de que deseas eliminar "${product.name}"? El producto se enviará a la papelera y podrás restaurarlo desde "Productos eliminados".`,
         positiveText: 'Eliminar',
         negativeText: 'Cancelar',
         onPositiveClick: () => {
@@ -177,8 +194,55 @@ const confirmDelete = (product) => {
     });
 };
 
+const restoreProduct = (product) => {
+    router.post(route('products.restore', product.id), {}, {
+        preserveScroll: true,
+        onSuccess: () => {
+            notification.success({
+                title: 'Producto restaurado',
+                content: `"${product.name}" volvió a estar activo.`,
+                duration: 3000
+            });
+        },
+        onError: (errors) => {
+            const message = Object.values(errors || {}).flat().filter(Boolean)[0] || 'No se pudo restaurar el producto.';
+            notification.error({ title: 'Error', content: message, duration: 4000 });
+        }
+    });
+};
+
+const confirmForceDelete = (product) => {
+    dialog.warning({
+        title: 'Eliminar definitivamente',
+        content: `¿Eliminar definitivamente "${product.name}" de la base de datos? Esta acción no se puede deshacer. El producto se desvinculará de las órdenes, movimientos y registros históricos que lo referencian sin borrarlos.`,
+        positiveText: 'Eliminar definitivamente',
+        negativeText: 'Cancelar',
+        onPositiveClick: () => {
+            router.delete(route('products.force_destroy', product.id), {
+                preserveScroll: true,
+                onSuccess: () => {
+                    notification.success({
+                        title: 'Éxito',
+                        content: 'Producto eliminado definitivamente',
+                        duration: 3000
+                    });
+                },
+                onError: (errors) => {
+                    const message = Object.values(errors || {}).flat().filter(Boolean)[0] || 'No se pudo eliminar definitivamente el producto.';
+                    notification.error({ title: 'No se puede eliminar', content: message, duration: 6000 });
+                }
+            });
+        }
+    });
+};
+
 const goToEdit = (id) => {
     router.get(route('products.edit', id));
+};
+
+const goToShow = (id) => {
+    if (showDeleted.value) return;
+    router.get(route('products.show', id));
 };
 
 // --- Configuración de Columnas (Naive UI DataTable) ---
@@ -216,9 +280,19 @@ const createColumns = () => [
         width: 250,
         sorter: 'default',
         render(row) {
+            const isDeleted = Boolean(row.deleted_at);
+
             return h('div', { class: 'flex flex-col' }, [
-                h('span', { class: 'font-bold text-gray-800 text-sm' }, row.name),
-                h('span', { class: 'text-xs text-gray-400 font-mono mt-0.5' }, row.sku)
+                h('div', { class: 'flex items-center gap-1.5 flex-wrap' }, [
+                    h('span', { class: 'font-bold text-gray-800 text-sm' }, row.name),
+                    isDeleted
+                        ? h(NTag, { type: 'error', size: 'tiny', bordered: false, round: true }, () => 'Producto eliminado')
+                        : null,
+                ]),
+                h('span', { class: 'text-xs text-gray-400 font-mono mt-0.5' }, row.sku),
+                isDeleted
+                    ? h('span', { class: 'text-[10px] text-red-400 mt-0.5' }, `Eliminado: ${row.deleted_at}`)
+                    : null,
             ]);
         }
     },
@@ -253,7 +327,7 @@ const createColumns = () => [
         key: 'category',
         width: 175,
         render(row) {
-            const canEdit = hasPermission('products.edit');
+            const canEdit = hasPermission('products.edit') && !row.deleted_at;
             const tag = h(NTag, { type: 'default', size: 'small', bordered: false, round: true, class: 'bg-gray-100 text-gray-600' }, () => row.category);
 
             if (!canEdit) return tag;
@@ -283,7 +357,7 @@ const createColumns = () => [
         key: 'subcategory',
         width: 175,
         render(row) {
-            const canEdit = hasPermission('products.edit');
+            const canEdit = hasPermission('products.edit') && !row.deleted_at;
 
             if (!row.subcategory) {
                 if (!canEdit) {
@@ -392,13 +466,53 @@ const createColumns = () => [
     {
         title: () => h('div', { class: 'flex items-center gap-1' }, [
             h(PermissionTooltip, { permission: 'products.edit', placement: 'top', size: 13 }),
+            h(PermissionTooltip, { permission: 'products.restore', placement: 'top', size: 13 }),
             h(PermissionTooltip, { permission: 'products.delete', placement: 'top', size: 13 }),
         ]),
         key: 'actions',
         width: 110,
         render(row) {
+            const isDeleted = Boolean(row.deleted_at);
             const canEdit = hasPermission('products.edit');
+            const canRestore = hasPermission('products.restore');
             const canDelete = hasPermission('products.delete');
+
+            if (isDeleted) {
+                if (!canRestore && !canDelete) return null;
+
+                return h(NSpace, { justify: 'end' }, () => [
+                    canRestore ? h(
+                        NButton,
+                        {
+                            circle: true,
+                            size: 'small',
+                            type: 'success',
+                            ghost: true,
+                            title: 'Restaurar producto',
+                            onClick: (e) => {
+                                e.stopPropagation();
+                                restoreProduct(row);
+                            }
+                        },
+                        { icon: () => h(NIcon, null, { default: () => h(RefreshOutline) }) }
+                    ) : null,
+                    canDelete ? h(
+                        NButton,
+                        {
+                            circle: true,
+                            size: 'small',
+                            type: 'error',
+                            ghost: true,
+                            title: 'Eliminar definitivamente',
+                            onClick: (e) => {
+                                e.stopPropagation();
+                                confirmForceDelete(row);
+                            }
+                        },
+                        { icon: () => h(NIcon, null, { default: () => h(TrashOutline) }) }
+                    ) : null
+                ]);
+            }
 
             if (!canEdit && !canDelete) return null;
 
@@ -436,7 +550,7 @@ const createColumns = () => [
     }
 ];
 
-const columns = createColumns();
+const columns = computed(() => createColumns());
 
 const handlePageChange = (page) => {
     router.get(route('products.index'), buildFilterParams({ page }), { preserveState: true });
@@ -444,11 +558,15 @@ const handlePageChange = (page) => {
 
 // Propiedades de la fila
 const rowProps = (row) => {
-  return {
-    style: 'cursor: pointer;',
-    onClick: () => router.get(route('products.show', row.id))
-  }
-}
+    if (row.deleted_at) {
+        return { style: 'cursor: default;' };
+    }
+
+    return {
+        style: 'cursor: pointer;',
+        onClick: () => goToShow(row.id)
+    };
+};
 
 </script>
 
@@ -460,13 +578,36 @@ const rowProps = (row) => {
                     <h2 class="font-semibold text-2xl text-gray-800 leading-tight">
                         Catálogo de Productos
                     </h2>
-                    <p class="text-sm text-gray-500 mt-1">Gestiona el inventario por sucursal</p>
+                    <p class="text-sm text-gray-500 mt-1">
+                        {{ showDeleted ? 'Mostrando únicamente productos eliminados' : 'Gestiona el inventario por sucursal' }}
+                    </p>
                 </div>
                 <!-- Botones de acción -->
                 <div class="flex flex-wrap items-center gap-2">
+                    <PermissionTooltip permission="products.view_deleted" placement="bottom" :size="14" />
+                    <n-button
+                        v-if="hasPermission('products.view_deleted')"
+                        :type="showDeleted ? 'primary' : 'default'"
+                        :secondary="!showDeleted"
+                        round
+                        size="large"
+                        @click="toggleDeleted"
+                    >
+                        <template #icon>
+                            <n-icon><TrashOutline /></n-icon>
+                        </template>
+                        {{ showDeleted ? 'Ver productos activos' : 'Productos eliminados' }}
+                        <span
+                            v-if="!showDeleted && trashed_count > 0"
+                            class="ml-1.5 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-red-100 text-red-600 text-[11px] font-bold"
+                        >
+                            {{ trashed_count }}
+                        </span>
+                    </n-button>
+
                     <PermissionTooltip permission="products.edit" placement="bottom" :size="14" />
                     <n-button
-                        v-if="hasPermission('products.edit')"
+                        v-if="!showDeleted && hasPermission('products.edit')"
                         type="info"
                         secondary
                         round
@@ -480,7 +621,7 @@ const rowProps = (row) => {
                     </n-button>
 
                     <PermissionTooltip permission="products.create" placement="bottom" :size="14" />
-                    <Link v-if="hasPermission('products.create')" :href="route('products.create')">
+                    <Link v-if="!showDeleted && hasPermission('products.create')" :href="route('products.create')">
                         <n-button type="primary" round size="large" class="shadow-md hover:shadow-lg transition-shadow duration-300">
                             <template #icon>
                                 <n-icon><AddOutline /></n-icon>
@@ -565,7 +706,8 @@ const rowProps = (row) => {
                         v-for="product in products.data" 
                         :key="product.id" 
                         class="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-start gap-4 relative overflow-hidden"
-                        @click="router.get(route('products.show', product.id))"
+                        :class="{ 'cursor-default': product.deleted_at, 'cursor-pointer': !product.deleted_at }"
+                        @click="goToShow(product.id)"
                     >
                         <!-- Imagen -->
                         <div class="flex-shrink-0" @click.stop>
@@ -587,26 +729,54 @@ const rowProps = (row) => {
                             <div class="flex justify-between items-start">
                                 <!-- Nombre del producto: eliminada clase 'truncate', agregada 'break-words' y pr-20 para espacio de botones -->
                                 <div class="pr-20"> 
-                                    <h3 class="text-lg font-bold text-gray-800 leading-tight break-words">{{ product.name }}</h3>
+                                    <h3 class="text-lg font-bold text-gray-800 leading-tight break-words flex flex-wrap items-center gap-1.5">
+                                        <span>{{ product.name }}</span>
+                                        <n-tag v-if="product.deleted_at" type="error" size="tiny" :bordered="false" round>
+                                            Producto eliminado
+                                        </n-tag>
+                                    </h3>
                                     <p class="text-xs text-gray-400 font-mono mt-0.5">{{ product.sku }}</p>
+                                    <p v-if="product.deleted_at" class="text-[10px] text-red-400 mt-0.5">
+                                        Eliminado: {{ product.deleted_at }}
+                                    </p>
                                 </div>
                                 
-                                <!-- Botones de Acción (Móvil): Editar y Eliminar -->
+                                <!-- Botones de Acción (Móvil) -->
                                 <div class="flex gap-1 absolute top-4 right-4 md:static">
-                                    <button 
-                                        v-if="hasPermission('products.edit')"
-                                        @click.stop="goToEdit(product.id)"
-                                        class="text-amber-500 hover:bg-amber-50 p-2 rounded-full transition"
-                                    >
-                                        <n-icon size="20"><CreateOutline /></n-icon>
-                                    </button>
-                                    <button 
-                                        v-if="hasPermission('products.delete')"
-                                        @click.stop="confirmDelete(product)"
-                                        class="text-red-500 hover:bg-red-50 p-2 rounded-full transition"
-                                    >
-                                        <n-icon size="20"><TrashOutline /></n-icon>
-                                    </button>
+                                    <template v-if="product.deleted_at">
+                                        <button 
+                                            v-if="hasPermission('products.restore')"
+                                            title="Restaurar producto"
+                                            @click.stop="restoreProduct(product)"
+                                            class="text-emerald-600 hover:bg-emerald-50 p-2 rounded-full transition"
+                                        >
+                                            <n-icon size="20"><RefreshOutline /></n-icon>
+                                        </button>
+                                        <button 
+                                            v-if="hasPermission('products.delete')"
+                                            title="Eliminar definitivamente"
+                                            @click.stop="confirmForceDelete(product)"
+                                            class="text-red-500 hover:bg-red-50 p-2 rounded-full transition"
+                                        >
+                                            <n-icon size="20"><TrashOutline /></n-icon>
+                                        </button>
+                                    </template>
+                                    <template v-else>
+                                        <button 
+                                            v-if="hasPermission('products.edit')"
+                                            @click.stop="goToEdit(product.id)"
+                                            class="text-amber-500 hover:bg-amber-50 p-2 rounded-full transition"
+                                        >
+                                            <n-icon size="20"><CreateOutline /></n-icon>
+                                        </button>
+                                        <button 
+                                            v-if="hasPermission('products.delete')"
+                                            @click.stop="confirmDelete(product)"
+                                            class="text-red-500 hover:bg-red-50 p-2 rounded-full transition"
+                                        >
+                                            <n-icon size="20"><TrashOutline /></n-icon>
+                                        </button>
+                                    </template>
                                 </div>
                             </div>
                             
@@ -632,7 +802,7 @@ const rowProps = (row) => {
                                     <div class="flex items-center gap-1">
                                         <span class="text-xs text-gray-400 truncate">{{ product.category }}</span>
                                         <n-button
-                                            v-if="hasPermission('products.edit')"
+                                            v-if="hasPermission('products.edit') && !product.deleted_at"
                                             size="tiny"
                                             quaternary
                                             circle
@@ -648,7 +818,7 @@ const rowProps = (row) => {
                                     <div v-if="product.subcategory" class="flex items-center gap-1">
                                         <span class="text-xs font-medium text-indigo-500 truncate">{{ product.subcategory }}</span>
                                         <n-button
-                                            v-if="hasPermission('products.edit')"
+                                            v-if="hasPermission('products.edit') && !product.deleted_at"
                                             size="tiny"
                                             quaternary
                                             circle
@@ -662,7 +832,7 @@ const rowProps = (row) => {
                                     </div>
                                     <template v-else>
                                         <n-button
-                                            v-if="hasPermission('products.edit')"
+                                            v-if="hasPermission('products.edit') && !product.deleted_at"
                                             size="tiny"
                                             secondary
                                             type="primary"

@@ -104,7 +104,12 @@ export default {
                                 <span v-else class="text-gray-300">-</span>
                             </td>
                             <td class="py-2 px-1">
-                                <p class="font-bold text-gray-800 text-sm">{{ item.product_name }}</p>
+                                <p class="font-bold text-gray-800 text-sm flex flex-wrap items-center gap-1.5">
+                                    <span>{{ item.product_name }}</span>
+                                    <span v-if="item.product_deleted" class="rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-bold text-red-600">
+                                        Producto eliminado
+                                    </span>
+                                </p>
                                 <p class="text-[10px] text-gray-500">{{ item.product_sku }}</p>
                             </td>
                             <td class="py-2 px-1 text-right font-medium align-top pt-2.5">{{ item.quantity }}</td>

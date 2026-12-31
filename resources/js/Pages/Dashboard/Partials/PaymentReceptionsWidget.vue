@@ -1,8 +1,9 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
 import axios from 'axios';
+import { router } from '@inertiajs/vue3';
 import { NButton, NIcon, createDiscreteApi } from 'naive-ui';
-import { CashOutline, EyeOutline, CloseOutline } from '@vicons/ionicons5';
+import { CashOutline, EyeOutline, CloseOutline, DocumentTextOutline } from '@vicons/ionicons5';
 import { usePermissions } from '@/Composables/usePermissions';
 import PaymentReceptionConfirmModal from '@/Components/MyComponents/PaymentReceptionConfirmModal.vue';
 
@@ -56,6 +57,11 @@ const selectedReception = ref(null);
 const openReception = (reception) => {
     selectedReception.value = reception;
     showConfirmModal.value = true;
+};
+
+const goToServiceOrder = (item) => {
+    if (!item?.service_order?.id) return;
+    router.visit(route('service-orders.show', item.service_order.id));
 };
 
 const onUpdated = (updated) => {
@@ -149,17 +155,9 @@ const cancelReception = (item) => {
                                 {{ item.client?.name || 'Cliente' }}
                             </a>
                             <span v-else class="text-sm font-semibold text-gray-800 truncate">{{ item.client?.name || 'Cliente' }}</span>
-                            <a
-                                v-if="hasPermission('service_orders.index') && item.service_order?.id"
-                                :href="route('service-orders.show', item.service_order.id)"
-                                target="_blank"
-                                rel="noopener"
-                                class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 hover:underline"
-                                title="Ver detalle de la orden de servicio"
-                            >
-                                {{ item.service_order?.identifier || `OS #${item.service_order?.id}` }}
-                            </a>
-                            <span v-else class="text-[11px] text-gray-500">{{ item.service_order?.identifier }}</span>
+                            <span class="text-[11px] font-semibold text-gray-700">
+                                {{ item.service_order?.identifier || (item.service_order?.id ? `OS #${item.service_order.id}` : '') }}
+                            </span>
                             <span
                                 class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold"
                                 :class="badgeClass(item.status)"
@@ -188,6 +186,18 @@ const cancelReception = (item) => {
                         </div>
                     </div>
                 
+                    <NButton
+                        v-if="hasPermission('service_orders.index') && item.service_order?.id"
+                        size="small"
+                        secondary
+                        type="info"
+                        @click="goToServiceOrder(item)"
+                    >
+                        <template #icon>
+                            <n-icon><DocumentTextOutline /></n-icon>
+                        </template>
+                        Ver orden
+                    </NButton>
                     <NButton
                         v-if="item.can?.cancel"
                         circle

@@ -46,7 +46,7 @@ export default {
                     key: 'image',
                     width: 60,
                     render: (row) => {
-                        if (row.product.image_url) {
+                        if (row.product?.image_url) {
                             return h(NAvatar, {
                                 size: 'small',
                                 src: row.product.image_url,
@@ -62,8 +62,13 @@ export default {
                     key: 'product_name',
                     render: (row) => {
                         return h('div', { class: 'flex flex-col' }, [
-                            h('span', { class: 'font-medium' }, row.product.name),
-                            h('span', { class: 'text-xs text-gray-400' }, row.product.sku)
+                            h('div', { class: 'flex items-center gap-1.5 flex-wrap' }, [
+                                h('span', { class: 'font-medium' }, row.product?.name || 'Producto eliminado'),
+                                row.product_deleted
+                                    ? h(NTag, { type: 'error', size: 'tiny', bordered: false, round: true }, () => 'Producto eliminado')
+                                    : null
+                            ]),
+                            h('span', { class: 'text-xs text-gray-400' }, row.product?.sku || 'N/A')
                         ]);
                     }
                 },
@@ -254,19 +259,24 @@ export default {
 
                             <div class="block md:hidden space-y-4">
                                 <div v-for="item in itemsWithKey" :key="item.id" class="bg-white border border-gray-100 rounded-lg p-3 shadow-sm flex gap-3">
-                                    <div class="flex-shrink-0" @click="item.product.image_url && openImage(item.product.image_url)">
+                                    <div class="flex-shrink-0" @click="item.product?.image_url && openImage(item.product.image_url)">
                                         <img 
-                                            v-if="item.product.image_url" 
+                                            v-if="item.product?.image_url" 
                                             :src="item.product.image_url" 
                                             class="w-16 h-16 object-cover rounded-md border border-gray-200"
                                         />
-                                        <div v-else class="w-16 h-16 bg-gray-100 rounded-md flex items-center justify-center text-gray-400">
+                                        <div class="w-16 h-16 bg-gray-100 rounded-md flex items-center justify-center text-gray-400">
                                             <n-icon size="24"><CubeOutline /></n-icon>
                                         </div>
                                     </div>
                                     <div class="flex-grow">
-                                        <p class="font-bold text-gray-800 text-sm leading-tight">{{ item.product.name }}</p>
-                                        <p class="text-xs text-gray-500 mb-2">SKU: {{ item.product.sku }}</p>
+                                        <p class="font-bold text-gray-800 text-sm leading-tight flex flex-wrap items-center gap-1.5">
+                                            <span>{{ item.product?.name || 'Producto eliminado' }}</span>
+                                            <n-tag v-if="item.product_deleted" type="error" size="tiny" :bordered="false" round>
+                                                Producto eliminado
+                                            </n-tag>
+                                        </p>
+                                        <p class="text-xs text-gray-500 mb-2">SKU: {{ item.product?.sku || 'N/A' }}</p>
                                         <div class="flex justify-between items-end border-t border-dashed border-gray-100 pt-2">
                                             <div class="text-xs text-gray-600">
                                                 <span class="block">{{ item.quantity }} x {{ formatCurrency(item.unit_cost) }}</span>

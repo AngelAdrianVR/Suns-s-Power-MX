@@ -447,6 +447,8 @@ class ServiceOrderController extends Controller
                 $item->used_quantity = (float) $item->used_quantity;
             }
 
+            $item->setAttribute('product_deleted', $item->product === null || $item->product->trashed());
+
             if ($item->product) {
                 $item->product->setAttribute('image_url', $item->product->getFirstMediaUrl('product_images'));
                 $item->product->setAttribute('attachments', $item->product->getMedia('product_attachments')->map(fn ($media) => [
@@ -599,7 +601,7 @@ class ServiceOrderController extends Controller
 
     private function materialHistoryFor(int $serviceOrderId): array
     {
-        return ServiceOrderMaterialLog::with('user:id,name')
+        return ServiceOrderMaterialLog::with(['user:id,name', 'product'])
             ->where('service_order_id', $serviceOrderId)
             ->orderByDesc('id')
             ->limit(100)
@@ -610,6 +612,7 @@ class ServiceOrderController extends Controller
                 'action_label' => $log->actionLabel(),
                 'product_name' => $log->product_name,
                 'product_sku' => $log->product_sku,
+                'product_deleted' => $log->product === null || $log->product->trashed(),
                 'quantity_summary' => $log->quantitySummary(),
                 'user_name' => $log->user?->name ?? 'Sistema',
                 'user_position' => $log->user?->jobPositionLabel(),
@@ -1080,7 +1083,7 @@ class ServiceOrderController extends Controller
 
             $difference = $newQuantity - $previousQuantity;
 
-            if ($difference > 0) {
+            if ($item->product && $difference > 0) {
                 InventoryService::removeStock(
                     product: $item->product,
                     branchId: $serviceOrder->branch_id,
@@ -1089,7 +1092,7 @@ class ServiceOrderController extends Controller
                     reference: $serviceOrder,
                     notes: "Ajuste de cantidad asignada en Orden de Servicio #{$serviceOrder->id}"
                 );
-            } elseif ($difference < 0) {
+            } elseif ($item->product && $difference < 0) {
                 InventoryService::addStock(
                     product: $item->product,
                     branchId: $serviceOrder->branch_id,
@@ -1123,14 +1126,16 @@ class ServiceOrderController extends Controller
         $item = ServiceOrderItem::with(['product', 'serviceOrder'])->findOrFail($itemId);
         
         DB::transaction(function () use ($item) {
-            InventoryService::addStock(
-                product: $item->product,
-                branchId: $item->serviceOrder->branch_id,
-                quantity: $item->quantity,
-                reason: 'Devolución',
-                reference: $item->serviceOrder,
-                notes: "Material removido de Orden de Servicio #{$item->serviceOrder->id}"
-            );
+            if ($item->product) {
+                InventoryService::addStock(
+                    product: $item->product,
+                    branchId: $item->serviceOrder->branch_id,
+                    quantity: $item->quantity,
+                    reason: 'Devolución',
+                    reference: $item->serviceOrder,
+                    notes: "Material removido de Orden de Servicio #{$item->serviceOrder->id}"
+                );
+            }
 
             ServiceOrderMaterialLog::create([
                 'service_order_id' => $item->service_order_id,
@@ -1340,7 +1345,7 @@ class ServiceOrderController extends Controller
             }
             
             foreach ($existingProducts as $item) {
-                if (!in_array($item->product_id, $activeProductIds) && $item->used_quantity === null) {
+                if ($item->product && !in_array($item->product_id, $activeProductIds) && $item->used_quantity === null) {
                     InventoryService::addStock(
                         product: $item->product, 
                         branchId: $order->branch_id, 

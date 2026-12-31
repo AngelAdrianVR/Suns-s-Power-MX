@@ -317,7 +317,14 @@ const submitInternalSignature = () => {
                                 </thead>
                                 <tbody class="divide-y divide-gray-100">
                                     <tr v-for="item in breakdown.items" :key="item.id ?? item.product_id">
-                                        <td class="px-3 py-1.5 font-medium text-gray-800">{{ item.name }}</td>
+                                        <td class="px-3 py-1.5 font-medium text-gray-800">
+                                            <span class="inline-flex flex-wrap items-center gap-1.5">
+                                                <span>{{ item.name }}</span>
+                                                <n-tag v-if="item.product_deleted && !is_public" type="error" size="tiny" :bordered="false" round>
+                                                    Producto eliminado
+                                                </n-tag>
+                                            </span>
+                                        </td>
                                         <td class="px-3 py-1.5 font-mono text-[11px] text-gray-400">{{ item.sku }}</td>
                                         <td class="px-3 py-1.5 text-right font-bold text-gray-800">{{ formatQuantity(item.quantity) }}</td>
                                         <td class="px-3 py-1.5 text-right text-gray-600">{{ item.unit_label }}</td>

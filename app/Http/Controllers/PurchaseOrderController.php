@@ -194,11 +194,12 @@ class PurchaseOrderController extends Controller
                 'quantity' => $item->quantity,
                 'unit_cost' => $item->unit_cost,
                 'subtotal' => $item->quantity * $item->unit_cost,
+                'product_deleted' => $product === null || $product->trashed(),
                 'product' => [
-                    'id' => $product->id,
-                    'name' => $product->name,
-                    'sku' => $product->sku,
-                    'image_url' => $product->getFirstMediaUrl('product_images') ?: $product->getFirstMediaUrl() ?: null,
+                    'id' => $product?->id,
+                    'name' => $product?->name ?? 'Producto eliminado',
+                    'sku' => $product?->sku ?? 'N/A',
+                    'image_url' => $product?->getFirstMediaUrl('product_images') ?: $product?->getFirstMediaUrl() ?: null,
                 ]
             ];
         });
@@ -340,6 +341,10 @@ class PurchaseOrderController extends Controller
                 
                 // 2. Aumentar Stock
                 foreach ($purchaseOrder->items as $item) {
+                    if (! $item->product) {
+                        continue;
+                    }
+
                     InventoryService::addStock(
                         product: $item->product,
                         branchId: $purchaseOrder->branch_id,
@@ -387,9 +392,10 @@ class PurchaseOrderController extends Controller
                 'quantity' => $item->quantity,
                 'unit_cost' => $item->unit_cost,
                 'subtotal' => $item->quantity * $item->unit_cost,
-                'product_name' => $product->name,
-                'product_sku' => $product->sku,
-                'product_image' => $product->getFirstMediaUrl('product_images') ?: $product->getFirstMediaUrl() ?: null,
+                'product_name' => $product?->name ?? 'Producto eliminado',
+                'product_sku' => $product?->sku ?? 'N/A',
+                'product_deleted' => $product === null || $product->trashed(),
+                'product_image' => $product?->getFirstMediaUrl('product_images') ?: $product?->getFirstMediaUrl() ?: null,
             ];
         });
 

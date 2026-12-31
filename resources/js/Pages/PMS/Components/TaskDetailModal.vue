@@ -435,8 +435,13 @@ const formatCurrency = (value) => {
                             <div v-if="task.taskable.items && task.taskable.items.length > 0" class="pt-2 border-t border-gray-200/50">
                                 <div class="text-[10px] text-gray-500 font-bold uppercase mb-2">Materiales Asignados a la Orden</div>
                                 <ul class="space-y-1">
-                                    <li v-for="item in task.taskable.items" :key="item.id" class="text-xs flex justify-between items-center bg-white px-2 py-1 rounded shadow-sm border border-gray-50">
-                                        <span class="text-gray-700 truncate mr-2">{{ item.product?.name || 'Producto Desconocido' }}</span>
+                                    <li v-for="item in task.taskable.items" :key="item.id" class="text-xs flex justify-between items-center bg-white px-2 py-1 rounded shadow-sm border border-gray-50 gap-2">
+                                        <span class="text-gray-700 truncate flex items-center gap-1.5">
+                                            <span class="truncate">{{ item.product?.name || 'Producto eliminado' }}</span>
+                                            <n-tag v-if="item.product_deleted || !item.product || item.product?.deleted_at" type="error" size="tiny" :bordered="false" round>
+                                                Producto eliminado
+                                            </n-tag>
+                                        </span>
                                         <n-tag size="small" :bordered="false" type="info" class="flex-shrink-0">x{{ item.quantity }}</n-tag>
                                     </li>
                                 </ul>
